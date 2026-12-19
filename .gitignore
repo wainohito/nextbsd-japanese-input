@@ -1,0 +1,11 @@
+obj/
+.build/
+*.o
+*.so
+*.d
+server-anthy/nbime-anthy
+# fetch-upstream.sh
+terminal/src/
+terminal/upstream/
+webkit-gnustep/src/
+webkit-gnustep/upstream/

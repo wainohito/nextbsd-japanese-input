@@ -1,0 +1,255 @@
+# Japanese Input for the NextBSD Desktop
+
+[日本語](#日本語) · [English](#english)
+
+## 日本語
+
+[NextBSD](https://github.com/nextbsd) のデスクトップ（WindowServer と GNUstep）のための日本語入力プログラムです。
+
+- **NBInputMethod.bundle**：GNUstep のアプリ（TextEdit、Workspace など）で日本語を入力します。アプリにもライブラリにも手を入れずに、GSAppKitUserBundles で読み込まれます。
+- **JapaneseInput.dockextra**：Dock の入力のタイルです。前面のアプリの入力モード（あ／A）を表示します。クリックするとパネル、右クリックするとメニューが出て、モードと変換エンジンを切り替えます。
+- **JapaneseInput.app**：設定のアプリです（変換、入力、辞書と学習）。
+- **変換サーバ**：nbime-anthy（anthy-unicode。軽い）と nbime-azookey（[azooKey](https://github.com/azooKey/AzooKeyKanaKanjiConverter) と Zenzai。賢い）。どちらも別のプロセスで動きます。
+- **Browser.app と Terminal.app**：NextBSD の WebKit（GNUstep の層）と Terminal に、入力メソッドを受け取る変更を加えたものです（`webkit-gnustep/`、`terminal/`）。変更はパッチの形で置いてあり、NextBSD に提案する予定です（[nextbsd/nextbsd#903](https://github.com/nextbsd/nextbsd/issues/903)）。
+
+### キー
+
+| キー | 働き |
+|---|---|
+| かな、ひらがな、カタカナ／右 ⌘ だけを押して離す | 日本語入力オン |
+| 英数、無変換／左 ⌘ だけを押して離す | 確定して日本語入力オフ |
+| 半角/全角、Ctrl+Space | オンとオフを切り替える |
+| Space、変換 | 変換、次の候補 |
+| ← → ／ Shift+← → | 文節を移る／文節を縮める・伸ばす |
+| 1〜9 | 候補を選ぶ |
+| Return | 確定 |
+| Esc、BackSpace | 読みに戻る |
+| F6〜F10（Ctrl+U/I/O/P/T） | ひらがな、カタカナ、半角カタカナ、全角英字、半角英字 |
+
+### 入れ方
+
+NextBSD で、デスクトップのユーザとして実行します。
+
+```sh
+make -C server-anthy                 # anthy-unicode（FreeBSD 15 の ja-anthy-unicode）が必要
+server-azookey/build.sh              # Swift 6 と azooKey の llama.cpp が必要（下を参照）
+./install.sh
+```
+
+install.sh は、Terminal と WebKit の元のソースを fetch-upstream.sh で取ってきて、パッチを当ててからビルドします。NSGlobalDomain の GSAppKitUserBundles に NBInputMethod.bundle を追加するので、各アプリは次に起動したときから日本語を入力できます。Dock のタイルは、Dock を起動し直すか、ログインし直すと出ます。
+
+日本語のファイル名を扱うには、GNUstep の文字列を UTF-8 にする必要があります（GNUSTEP_STRING_ENCODING）。install.sh は ~/.login_conf にこれを書きます。次のログインから有効になります。
+
+詳しいこと（設定の項目、テスト、変換サーバのビルド）は [English](#english) の節にあります。
+
+## English
+
+Japanese input for the [NextBSD](https://github.com/nextbsd) desktop
+(its WindowServer and GNUstep back end): an input method for GNUstep
+apps, a Dock extra, a settings app, and two conversion engines. Web pages
+in Browser.app and Terminal.app take it with the patches in
+`webkit-gnustep/` and `terminal/`, proposed in
+[nextbsd/nextbsd#903](https://github.com/nextbsd/nextbsd/issues/903).
+
+### Architecture
+
+```
+ GNUstep app (NSTextView, field editors: any NSTextInput client)
+   │ interpretKeyEvents:  →  +[NSInputManager currentInputManager]
+   ▼
+ NBInputMethod.bundle (frontend/, loaded through GSAppKitUserBundles)
+   NBIMLoader       +currentInputManager returns NBInputManager; the mode
+                    keys (keysyms 0xff21-0xff34), which NextBSD's back end
+                    drops, are taken in -[NextBSDServer _keyEvent:]
+   NBInputManager   modes, romaji to kana, segments, candidates, commit
+   NBCandidatePanel candidates at the caret
+   NBEngineClient   UNIX socket client (PROTOCOL.md)
+   │  CONVERT <left context> <kana>
+   ▼
+ engine servers, one process each (/tmp/nbime-<uid>/<engine>.sock)
+   nbime-anthy     C, anthy-unicode                            light, ~ms
+   nbime-azookey   Swift, AzooKeyKanaKanjiConverter + Zenzai   ~50 ms, ~150 MB
+
+ state ──► NSDistributedNotificationCenter "org.nextbsd.NBInputMethod.state"
+   JapaneseInput.dockextra (dockextra/): the Dock's tile, panel and menu
+   JapaneseInput.app (settings/): the settings
+```
+
+- No change to libs-back, libs-gui or any app for GNUstep's text views:
+  GNUstep loads user AppKit bundles and routes every key through
+  NSInputManager.
+- The preedit is drawn inline in NSTextViews (underlined; the focused
+  segment thick). Clients that take marked text (the patched WebView and
+  TerminalView) draw it themselves. The panel at the caret lists the
+  candidates.
+- The engines are separate processes: GNUstep Foundation (libobjc2) and
+  Swift's Foundation never share one, and an engine can be switched or
+  restarted without the apps.
+- Typed characters come from the event's characters (with Shift):
+  NextBSD's back end gives charactersIgnoringModifiers without it.
+
+### Keys
+
+| Key | Composing (reading) | Converting (segments) |
+|---|---|---|
+| Ctrl+Space, 半角/全角 | toggle (commits first) | toggle (commits first) |
+| かな, ひらがな, カタカナ | Japanese on | Japanese on |
+| 英数, 無変換 | commit, Japanese off | commit, Japanese off |
+| 変換 | convert (as Space) | next candidate |
+| right ⌘ / left ⌘ alone (CommandTap) | as かな / 英数 | as かな / 英数 |
+| a-z, punctuation | add to the reading | commit, start the next reading |
+| Shift+A-Z | the rest of this reading as typed | commit, start such a reading |
+| Space | convert into segments | open the list / next candidate |
+| Shift+Space, ↑ | | previous candidate |
+| ↓, Tab | | open the list / next candidate |
+| ← / → | commit, the key acts | the previous / next segment |
+| Shift+← / Shift+→ | | shrink / grow the segment |
+| 1-9 | | choose from the open list |
+| Return | commit the kana | commit every segment |
+| BackSpace | delete | back to the reading |
+| Esc | cancel | close the list, else back to the reading |
+| F6 / Ctrl+U | hiragana | the segment in hiragana |
+| F7 / Ctrl+I | katakana | ... katakana |
+| F8 / Ctrl+O | half-width katakana | ... half-width katakana |
+| F9 / Ctrl+P | full-width romaji (again: UPPER, Capital) | ... |
+| F10 / Ctrl+T | half-width romaji (again: UPPER, Capital) | ... |
+
+F6-F10 never commit. The preedit is not undoable and does not mark the
+document edited; the commit is one ordinary insertText:. The toggle key
+can be changed (ToggleKey: Ctrl+Space, Ctrl+Shift+Space, Alt+\` or none).
+
+### Build and install
+
+On NextBSD, as the desktop user:
+
+```sh
+make -C server-anthy          # needs ja-anthy-unicode (FreeBSD 15 package)
+server-azookey/build.sh       # see "The azooKey server" below
+./install.sh
+```
+
+| What | Where |
+|---|---|
+| servers, nbime-start.sh | ~/Library/NBIME/bin |
+| NBInputMethod.bundle | ~/Library/Bundles |
+| JapaneseInput.dockextra | ~/Library/DockExtras |
+| JapaneseInput.app, Terminal.app | ~/Applications |
+| libWebKit.so (Browser.app's pages) | ~/Library/Libraries |
+
+install.sh runs fetch-upstream.sh when `terminal/src` or
+`webkit-gnustep/src` is missing. It fetches nextbsd/apps-terminal at
+bb8297f and the GNUstep layer of nextbsd/WebKit (branch gnustep,
+Source/WebKit/UIProcess/API/wpe/gnustep) at 327cd897, keeps them in
+`upstream/` and applies `nbime-input-method.patch` in `src/`.
+
+It then adds the bundle to NSGlobalDomain GSAppKitUserBundles (apps load
+it when they next start; ExcludedApps, by default Dock and
+WorkspaceBackground, are left out), points the Dock's Terminal at
+~/Applications/Terminal.app (Dock.plist.nbime-bak is the one before), and
+writes ~/.login_conf with GNUSTEP_STRING_ENCODING=NSUTF8StringEncoding.
+GNUstep takes C strings and file names as Latin-1 otherwise, whatever
+LANG says, so Japanese file names fail (Workspace can't rename to one).
+loginwindow applies ~/.login_conf at the next login.
+
+The Dock loads extras only when it starts, and the login session starts
+it once: log in again, or quit the Dock and start
+/System/Library/CoreServices/Dock.app/Dock with the session's environment
+(GNUstep.sh and GNUSTEP_CONFIG_FILE).
+
+~/Library/Libraries comes before /System/Library/Libraries in the
+session's LD_LIBRARY_PATH, so the patched libWebKit.so replaces the
+system's for this user only. Remove ~/Library/Libraries/libWebKit.so* to
+go back, and after a system update of WebKit.
+
+Undo: `defaults delete NSGlobalDomain GSAppKitUserBundles`, and remove the
+files above.
+
+Japanese text also needs a font with kana and kanji (for example Noto
+Sans JP): the theme's Inter falls back to it through fontconfig.
+
+### Web pages and Terminal
+
+NextBSD's WebView sends keys straight to WebKit and has no input method.
+The patch adds a WebKitInputMethodContext subclass that tells WebView when
+an editable element has the focus, where the caret is and the text around
+it. While one has the focus, keys go through interpretKeyEvents:, marked
+text becomes WebKit's preedit and insertText: a commit. A key the input
+manager only passes on goes to WebKit as the key, as before. A click while
+composing commits first: WebView holds the mouse event until a script's
+round trip to the web process is done, or WebKit would drop the text.
+
+NextBSD's Terminal reads keys itself. With the patch, TerminalView takes
+marked text: keys go through interpretKeyEvents: first, a key's own
+characters and doCommandBySelector: reach the shell as before (escape
+sequences unchanged), a commit is sent as typed, and the preedit is drawn
+over the cursor cell by cell. Control keys go straight to the shell,
+except while composing and Ctrl+Space.
+
+### How the servers start
+
+Each server runs under daemon(8), which starts it again 2 s after it
+exits (logs: ~/Library/Logs/NBIME-*.log, pid files in /tmp/nbime-UID).
+nbime-start.sh is run by the Dock extra when the Dock starts (so at
+login), by the IME when it can't reach a server (at most every 30 s; it
+then waits up to 3 s), and by the restart items of the Dock extra and the
+app. It is not a LaunchAgent yet: launchd gives graphical logins no
+per-user session (nextbsd/nextbsd-userland#372).
+
+nbime-start.sh takes its directory from where it is: the programs can
+also live in /Local/Library/NBIME for every user. NBIMEProgramDir() picks
+~/Library/NBIME when bin/nbime-start.sh is there, else /Local/Library/NBIME.
+
+### Settings
+
+All in the defaults domain `org.nextbsd.NBInputMethod`, shared by every
+app (shared/NBIMEShared.h lists them): Engine (azookey | anthy), Zenzai,
+ZenzaiModel (small | xsmall), Punctuation, FullWidthSpace,
+StartInJapanese, CommandTap, Learning, ToggleKey, ExcludedApps. A change
+posts `org.nextbsd.NBInputMethod.settingsChanged`; apps apply it at once.
+An app's own `NBIMEngine` default overrides Engine (the tests use it).
+The mode (あ / A) is per app. `defaults write TextEdit NBIMDebug YES` logs
+to ~/Library/Logs/NBInputMethod.log.
+
+Learning is the IME's own, for both engines: the candidate chosen for a
+segment reading (when it wasn't the first offered) is kept in
+~/Library/NBIME/learning.plist, at most 5000 readings. The user dictionary
+(~/Library/NBIME/userdict.tsv) goes into the engines (USERDICT,
+PROTOCOL.md), so a registered word is found inside a sentence.
+JapaneseInput.app's 単語登録… edits it.
+
+### Tests
+
+Real views with synthetic key events (NextBSD's WindowServer refuses
+synthetic input from outside):
+
+```sh
+gmake -C test
+test/obj/nbimetest ~/Library/Bundles/NBInputMethod.bundle     # NSTextView
+test/obj/docktest ~/Library/DockExtras/JapaneseInput.dockextra # stand-in Dock
+test/obj/webimetest ~/Library/Bundles/NBInputMethod.bundle    # WebView
+terminal/test/obj/termimetest ~/Library/Bundles/NBInputMethod.bundle
+~/Applications/JapaneseInput.app/JapaneseInput -JISnapshot /tmp/ji.png
+```
+
+FreeBSD's timeout(1) kills all its descendants when it ends, servers
+included: don't run the tests under it with the servers stopped.
+
+### The azooKey server
+
+server-azookey/build.sh builds nbime-azookey with FreeBSD's swift6
+(unpacked into ~/opt/swift-root, environment in ~/opt/swenv.sh) and
+azooKey's llama.cpp fork (the revision in its
+Native/ZenzBackend/build-xcframework.sh) built as static CPU libraries in
+~/Library/NBIME/engines/azookey/llama. It expects
+../../AzooKeyKanaKanjiConverter with Package.swift patched to enable the
+linked llama back end on FreeBSD (`os(FreeBSD)`), and a clang VFS overlay
+(~/opt/icu-overlay.yaml) that hides NextBSD's
+/usr/include/_foundation_unicode/module.modulemap. The Zenzai models
+(zenz v3.2, CC BY-SA 4.0) go in ~/Library/NBIME/engines/azookey/models.
+
+## License
+
+MIT (LICENSE), except the patches in `terminal/` and `webkit-gnustep/`,
+which are under the licenses of the projects they change (apps-terminal:
+GPL; WebKit). The engines are their own projects: anthy-unicode (LGPL),
+AzooKeyKanaKanjiConverter (MIT), the zenz models (CC BY-SA 4.0).

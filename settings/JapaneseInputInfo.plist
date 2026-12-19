@@ -1,0 +1,14 @@
+{
+  ApplicationName = "JapaneseInput";
+  ApplicationDescription = "日本語入力の設定";
+  NSIcon = "JapaneseInput.png";
+  CFBundleIconFile = "JapaneseInput.png";
+  NSExecutable = JapaneseInput;
+  NSPrincipalClass = NSApplication;
+  CFBundleIdentifier = "org.nextbsd.NBInputMethod.Settings";
+  CFBundleName = JapaneseInput;
+  CFBundleDisplayName = "日本語入力";
+  CFBundleShortVersionString = "0.1";
+  NBSettingsApp = YES;
+  NBSettingsGroup = Personal;
+}

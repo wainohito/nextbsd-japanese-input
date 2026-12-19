@@ -1,0 +1,6 @@
+{
+  CFBundleIdentifier = "org.nextbsd.dockextra.nbime";
+  CFBundleName = "Japanese Input";
+  DockExtraDefaultPosition = 6;
+  DockExtraMenuBarPosition = 6;
+}

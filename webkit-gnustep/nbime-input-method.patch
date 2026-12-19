@@ -1,0 +1,490 @@
+--- a/Source/WebKit/UIProcess/API/wpe/gnustep/WebView.m	2026-12-11 23:57:25
++++ b/Source/WebKit/UIProcess/API/wpe/gnustep/WebView.m	2026-12-12 00:11:28
+@@ -33,10 +33,29 @@
+     gint64           lastWPEClipboardCount;
+     NSInteger        lastPasteboardCount;
+     NSTimer         *clipboardTimer;      /* keeps the two clipboards in step */
++
++    /* Input methods (see "Input methods" below). */
++    struct _GSWebIMContext *im;           /* our WebKitInputMethodContext */
++    BOOL             imFocused;           /* an editable element has the focus */
++    NSAttributedString *marked;           /* the preedit, nil when none */
++    NSRange          markedSelection;     /* the caret in it */
++    NSRect           caretRect;           /* from WebKit, in view coordinates */
++    NSString        *surrounding;         /* text around the caret, from WebKit */
++    NSUInteger       surroundingCaret;    /* the caret in it, in characters */
++    NSEvent         *currentKey;          /* the key interpretKeyEvents: is on */
++    BOOL             keyHandled;          /* something took currentKey */
++    NSMutableSet    *rawKeysDown;         /* key codes sent to WebKit as keys */
++    NSMutableArray  *heldPointer;         /* mouse events held back (mouseDown:) */
+ } GSWebViewImpl;
+ 
+ #define IMPL ((GSWebViewImpl *)_impl)
+ 
++/* Our WebKitInputMethodContext (see "Input methods"). */
++typedef struct _GSWebIMContext {
++    WebKitInputMethodContext parent;
++    WebView *owner;                       /* unretained */
++} GSWebIMContext;
++
+ /* ---- SHM buffer -> NSBitmapImageRep ------------------------------------
+  * WPE hands us premultiplied ARGB8888 little-endian, i.e. B,G,R,A in memory.
+  * NSBitmapImageRep wants R,G,B,A, so swap the red and blue channels.
+@@ -143,6 +162,11 @@
+ - (void)_downloadProgressed:(WebDownload *)download;
+ - (void)_downloadFinished:(WebDownload *)download;
+ - (void)_download:(WebDownload *)download failedWithError:(NSError *)error;
++- (void)_setUpInputMethod;
++- (void *)_gsImpl;
++- (void)_imFocusChanged:(BOOL)focused;
++- (void)_imAbandon;
++- (void)unmarkText;
+ @end
+ 
+ /* ---- GObject callbacks ------------------------------------------------- */
+@@ -490,6 +514,7 @@
+     g_signal_connect(IMPL->webView, "decide-policy",
+                      G_CALLBACK(onDecidePolicy), self);
+     g_object_set_data(G_OBJECT(IMPL->webView), "gs-webview", self);
++    [self _setUpInputMethod];
+     IMPL->downloads = [[NSMutableArray alloc] init];
+     watchDownloads();
+ 
+@@ -537,6 +562,14 @@
+         [IMPL->groupName release];
+         [IMPL->clipboardTimer invalidate];
+         [IMPL->clipboardTimer release];
++        if (IMPL->im) {
++            IMPL->im->owner = nil;
++            g_object_unref(IMPL->im);
++        }
++        [IMPL->marked release];
++        [IMPL->surrounding release];
++        [IMPL->rawKeysDown release];
++        [IMPL->heldPointer release];
+         if (IMPL->webView)
+             g_object_unref(IMPL->webView);
+         if (IMPL->display)
+@@ -795,6 +828,10 @@
+ - (void)_sendPointer:(NSEvent *)e type:(int)type button:(guint)button
+ {
+     if (!IMPL || !IMPL->wpeView) return;
++    if (IMPL->heldPointer) {
++        [IMPL->heldPointer addObject:[[^{ [self _sendPointer:e type:type button:button]; } copy] autorelease]];
++        return;
++    }
+     NSPoint p = [self convertPoint:[e locationInWindow] fromView:nil];
+     /* WPE asserts press_count is zero for anything but a DOWN event. */
+     guint pressCount = (type == WPE_EVENT_POINTER_DOWN) ? (guint)[e clickCount] : 0;
+@@ -806,7 +843,32 @@
+     wpe_event_unref(ev);
+ }
+ 
+-- (void)mouseDown:(NSEvent *)e        { [self _sendPointer:e type:WPE_EVENT_POINTER_DOWN button:1]; }
++- (void)mouseDown:(NSEvent *)e
++{
++    /* A click while composing keeps what was composed, as text. WebKit
++     * would take the click first and drop the text, so the mouse waits
++     * until the web process has had the commit: a script's round trip,
++     * which comes after it. */
++    if (IMPL && IMPL->marked && !IMPL->heldPointer) {
++        [self unmarkText];
++        [[NSInputManager currentInputManager] markedTextAbandoned:self];
++        IMPL->heldPointer = [[NSMutableArray alloc] init];
++        [self _sendPointer:e type:WPE_EVENT_POINTER_DOWN button:1];
++        [self retain];
++        [self evaluateJavaScript:@"0" completionHandler:^(NSString *r, NSError *err) {
++            if (IMPL) {
++                NSArray *held = IMPL->heldPointer;
++                IMPL->heldPointer = nil;
++                for (void (^send)(void) in held)
++                    send();
++                [held release];
++            }
++            [self release];
++        }];
++        return;
++    }
++    [self _sendPointer:e type:WPE_EVENT_POINTER_DOWN button:1];
++}
+ - (void)mouseUp:(NSEvent *)e          { [self _sendPointer:e type:WPE_EVENT_POINTER_UP   button:1]; }
+ - (void)rightMouseDown:(NSEvent *)e   { [self _sendPointer:e type:WPE_EVENT_POINTER_DOWN button:3]; }
+ - (void)rightMouseUp:(NSEvent *)e     { [self _sendPointer:e type:WPE_EVENT_POINTER_UP   button:3]; }
+@@ -816,6 +878,10 @@
+ - (void)_sendMove:(NSEvent *)e
+ {
+     if (!IMPL || !IMPL->wpeView) return;
++    if (IMPL->heldPointer) {
++        [IMPL->heldPointer addObject:[[^{ [self _sendMove:e]; } copy] autorelease]];
++        return;
++    }
+     NSPoint p = [self convertPoint:[e locationInWindow] fromView:nil];
+     WPEEvent *ev = wpe_event_pointer_move_new(WPE_EVENT_POINTER_MOVE, IMPL->wpeView,
+         WPE_INPUT_SOURCE_MOUSE, timeFromNSEvent(e), modifiersFromNSEvent(e),
+@@ -860,9 +926,46 @@
+     wpe_event_unref(ev);
+ }
+ 
+-- (void)keyDown:(NSEvent *)e { [self _sendKey:e type:WPE_EVENT_KEYBOARD_KEY_DOWN]; }
+-- (void)keyUp:(NSEvent *)e   { [self _sendKey:e type:WPE_EVENT_KEYBOARD_KEY_UP]; }
++/* A key goes to WebKit as a key, and its key up with it. */
++- (void)_sendRawKeyDown:(NSEvent *)e
++{
++    [self _sendKey:e type:WPE_EVENT_KEYBOARD_KEY_DOWN];
++    [IMPL->rawKeysDown addObject:[NSNumber numberWithUnsignedShort:[e keyCode]]];
++}
+ 
++/* While an editable element has the focus (or a preedit is up), keys go
++ * through AppKit's input manager first, as in an NSTextView, so an input
++ * method can compose with them: see "Input methods". Otherwise, and for
++ * the keys nothing composes with, they go to WebKit as they are. */
++- (void)keyDown:(NSEvent *)e
++{
++    if (!IMPL)
++        return;
++    if (!IMPL->imFocused && !IMPL->marked) {
++        [self _sendRawKeyDown:e];
++        return;
++    }
++    NSEvent *outer = IMPL->currentKey;
++    BOOL outerHandled = IMPL->keyHandled;
++    IMPL->currentKey = e;
++    IMPL->keyHandled = NO;
++    [self interpretKeyEvents:[NSArray arrayWithObject:e]];
++    /* Nobody took it (a key without a binding): WebKit has it. */
++    if (!IMPL->keyHandled && !IMPL->marked)
++        [self _sendRawKeyDown:e];
++    IMPL->currentKey = outer;
++    IMPL->keyHandled = outerHandled;
++}
++
++- (void)keyUp:(NSEvent *)e
++{
++    NSNumber *code = [NSNumber numberWithUnsignedShort:[e keyCode]];
++    if (!IMPL || ![IMPL->rawKeysDown containsObject:code])
++        return;
++    [IMPL->rawKeysDown removeObject:code];
++    [self _sendKey:e type:WPE_EVENT_KEYBOARD_KEY_UP];
++}
++
+ - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
+ 
+ - (void)viewDidMoveToWindow
+@@ -1377,3 +1480,317 @@
+ }
+ 
+ @end
++
++/* ---- Input methods ---------------------------------------------------
++ * WebKit talks to an input method through a WebKitInputMethodContext: it
++ * says when an editable element gets or loses the focus, where the caret
++ * is and what text is around it, and asks for the preedit to draw; the
++ * context emits the preedit and the committed text. Ours is the bridge to
++ * AppKit's: WebView takes NSTextInput's marked text calls from the input
++ * manager (NBInputMethod, or any other) and turns them into those
++ * signals, so a page's text field composes inline, like an NSTextView.
++ *
++ * Keys first go through -interpretKeyEvents: (keyDown: above). What the
++ * input manager does with one decides where it goes: -insertText: with
++ * the key's own characters, or -doCommandBySelector:, sends the key to
++ * WebKit unchanged (typing, BackSpace, arrows, Return work as before);
++ * marked text and other text are composition and commits.
++ */
++
++
++typedef struct {
++    WebKitInputMethodContextClass parent_class;
++} GSWebIMContextClass;
++
++GType gs_web_im_context_get_type(void);
++G_DEFINE_TYPE(GSWebIMContext, gs_web_im_context, WEBKIT_TYPE_INPUT_METHOD_CONTEXT)
++
++#define GS_WEB_IM_CONTEXT(o) ((GSWebIMContext *)(o))
++
++/* The preedit's underlines: one per underlined run of the marked text; a
++ * thick one (the segment being converted) in the selection colour. */
++static void imGetPreedit(WebKitInputMethodContext *context, gchar **text,
++                         GList **underlines, guint *cursorOffset)
++{
++    WebView *view = GS_WEB_IM_CONTEXT(context)->owner;
++    GSWebViewImpl *impl = view ? (GSWebViewImpl *)[view _gsImpl] : NULL;
++    NSAttributedString *marked = impl ? impl->marked : nil;
++    NSString *string = marked ? [marked string] : @"";
++
++    if (text)
++        *text = g_strdup([string UTF8String]);
++    if (cursorOffset)
++        *cursorOffset = marked ? (guint)impl->markedSelection.location : 0;
++    if (!underlines)
++        return;
++    *underlines = NULL;
++    NSUInteger i = 0, n = [string length];
++    while (i < n) {
++        NSRange r;
++        NSNumber *u = [marked attribute:NSUnderlineStyleAttributeName atIndex:i
++                  longestEffectiveRange:&r inRange:NSMakeRange(i, n - i)];
++        if (u && [u intValue] != 0) {
++            /* WebKit draws a preedit underline thin, in one colour: the
++             * segment being converted (thick in AppKit) stands out in a
++             * strong blue, the others are grey. */
++            WebKitInputMethodUnderline *line =
++                webkit_input_method_underline_new((guint)r.location, (guint)NSMaxRange(r));
++            WebKitColor focused = { 0.05, 0.35, 0.85, 1.0 };
++            WebKitColor other = { 0.55, 0.55, 0.55, 1.0 };
++            webkit_input_method_underline_set_color(line,
++                ([u intValue] & NSUnderlineStyleThick) ? &focused : &other);
++            *underlines = g_list_append(*underlines, line);
++        }
++        i = NSMaxRange(r);
++    }
++    /* A preedit with no underlined run still shows as one. */
++    if (!*underlines && n > 0)
++        *underlines = g_list_append(NULL, webkit_input_method_underline_new(0, (guint)n));
++}
++
++static gboolean imFilterKeyEvent(WebKitInputMethodContext *context, gpointer event)
++{
++    /* Keys reach the input manager before WebKit (keyDown:). */
++    return FALSE;
++}
++
++static void imFocusIn(WebKitInputMethodContext *context)
++{
++    [GS_WEB_IM_CONTEXT(context)->owner _imFocusChanged:YES];
++}
++
++static void imFocusOut(WebKitInputMethodContext *context)
++{
++    [GS_WEB_IM_CONTEXT(context)->owner _imFocusChanged:NO];
++}
++
++static void imCursorArea(WebKitInputMethodContext *context, int x, int y, int w, int h)
++{
++    WebView *view = GS_WEB_IM_CONTEXT(context)->owner;
++    if (view)
++        ((GSWebViewImpl *)[view _gsImpl])->caretRect = NSMakeRect(x, y, w, h);
++}
++
++static void imSurrounding(WebKitInputMethodContext *context, const gchar *text,
++                          guint length, guint cursorIndex, guint selectionIndex)
++{
++    WebView *view = GS_WEB_IM_CONTEXT(context)->owner;
++    if (!view || !text)
++        return;
++    GSWebViewImpl *impl = (GSWebViewImpl *)[view _gsImpl];
++    /* length and the indexes count bytes. */
++    NSString *all = [[NSString alloc] initWithBytes:text length:length
++                                           encoding:NSUTF8StringEncoding];
++    NSString *before = cursorIndex <= length
++        ? [[[NSString alloc] initWithBytes:text length:cursorIndex
++                                  encoding:NSUTF8StringEncoding] autorelease]
++        : nil;
++    [impl->surrounding release];
++    impl->surrounding = all;
++    impl->surroundingCaret = before ? [before length] : [all length];
++}
++
++static void imReset(WebKitInputMethodContext *context)
++{
++    /* WebKit ended the composition itself (the caret moved): the input
++     * method starts afresh. */
++    [GS_WEB_IM_CONTEXT(context)->owner _imAbandon];
++}
++
++static void gs_web_im_context_class_init(GSWebIMContextClass *klass)
++{
++    WebKitInputMethodContextClass *im = WEBKIT_INPUT_METHOD_CONTEXT_CLASS(klass);
++    im->get_preedit = imGetPreedit;
++    im->filter_key_event = imFilterKeyEvent;
++    im->notify_focus_in = imFocusIn;
++    im->notify_focus_out = imFocusOut;
++    im->notify_cursor_area = imCursorArea;
++    im->notify_surrounding = imSurrounding;
++    im->reset = imReset;
++}
++
++static void gs_web_im_context_init(GSWebIMContext *context)
++{
++}
++
++@implementation WebView (GSInputMethod)
++
++- (void *)_gsImpl
++{
++    return _impl;
++}
++
++- (void)_setUpInputMethod
++{
++    IMPL->rawKeysDown = [[NSMutableSet alloc] init];
++    IMPL->im = (GSWebIMContext *)g_object_new(gs_web_im_context_get_type(), NULL);
++    IMPL->im->owner = self;
++    webkit_web_view_set_input_method_context(IMPL->webView,
++                                             WEBKIT_INPUT_METHOD_CONTEXT(IMPL->im));
++}
++
++- (void)_imFocusChanged:(BOOL)focused
++{
++    if (!IMPL)
++        return;
++    if (getenv("GSWEB_IM_DEBUG"))
++        NSLog(@"WebView: input method focus %s", focused ? "in" : "out");
++    if (!focused && IMPL->marked) {
++        [self unmarkText];
++        [[NSInputManager currentInputManager] markedTextAbandoned:self];
++    }
++    IMPL->imFocused = focused;
++}
++
++- (void)_imAbandon
++{
++    if (!IMPL || !IMPL->marked)
++        return;
++    [IMPL->marked release];
++    IMPL->marked = nil;
++    [[NSInputManager currentInputManager] markedTextAbandoned:self];
++}
++
++- (void)_emit:(const char *)signal
++{
++    g_signal_emit_by_name(IMPL->im, signal);
++}
++
++- (void)_commit:(NSString *)text
++{
++    if (IMPL->marked) {
++        [IMPL->marked release];
++        IMPL->marked = nil;
++        [self _emit:"preedit-changed"];
++        [self _emit:"preedit-finished"];
++    }
++    if ([text length])
++        g_signal_emit_by_name(IMPL->im, "committed", [text UTF8String]);
++}
++
++/* NSTextInput */
++
++- (void)insertText:(id)aString
++{
++    if (!IMPL)
++        return;
++    NSString *text = [aString isKindOfClass:[NSAttributedString class]]
++        ? [aString string] : aString;
++    IMPL->keyHandled = YES;
++    /* The key typing itself: WebKit gets the key. */
++    if (!IMPL->marked && IMPL->currentKey
++        && [text isEqualToString:[IMPL->currentKey characters]]) {
++        [self _sendRawKeyDown:IMPL->currentKey];
++        return;
++    }
++    [self _commit:text];
++}
++
++- (void)doCommandBySelector:(SEL)selector
++{
++    if (!IMPL)
++        return;
++    IMPL->keyHandled = YES;
++    if (IMPL->currentKey && !IMPL->marked)
++        [self _sendRawKeyDown:IMPL->currentKey];
++}
++
++- (void)setMarkedText:(id)aString selectedRange:(NSRange)selRange
++{
++    if (!IMPL)
++        return;
++    IMPL->keyHandled = YES;
++    NSAttributedString *marked = [aString isKindOfClass:[NSAttributedString class]]
++        ? [aString copy]
++        : [[NSAttributedString alloc] initWithString:aString ? aString : @""];
++    BOOL was = IMPL->marked != nil;
++    [IMPL->marked release];
++    if ([marked length] == 0) {
++        [marked release];
++        IMPL->marked = nil;
++        if (was) {
++            [self _emit:"preedit-changed"];
++            [self _emit:"preedit-finished"];
++        }
++        return;
++    }
++    IMPL->marked = marked;
++    IMPL->markedSelection = selRange;
++    if (!was)
++        [self _emit:"preedit-started"];
++    [self _emit:"preedit-changed"];
++}
++
++- (void)setMarkedText:(id)aString selectedRange:(NSRange)selRange
++     replacementRange:(NSRange)replacementRange
++{
++    [self setMarkedText:aString selectedRange:selRange];
++}
++
++- (void)unmarkText
++{
++    if (IMPL && IMPL->marked)
++        [self _commit:[[[IMPL->marked string] retain] autorelease]];
++}
++
++- (BOOL)hasMarkedText
++{
++    return IMPL && IMPL->marked != nil;
++}
++
++- (NSRange)markedRange
++{
++    if (!IMPL || !IMPL->marked)
++        return NSMakeRange(NSNotFound, 0);
++    return NSMakeRange(IMPL->surroundingCaret, [IMPL->marked length]);
++}
++
++- (NSRange)selectedRange
++{
++    if (!IMPL)
++        return NSMakeRange(NSNotFound, 0);
++    return NSMakeRange(IMPL->surroundingCaret
++                       + (IMPL->marked ? IMPL->markedSelection.location : 0), 0);
++}
++
++/* The text around the caret that WebKit told us, for the input method's
++ * context (azooKey's Zenzai reads what comes before). */
++- (NSAttributedString *)attributedSubstringFromRange:(NSRange)range
++{
++    NSString *s = IMPL ? IMPL->surrounding : nil;
++    if (!s || range.location >= [s length])
++        return nil;
++    range.length = MIN(range.length, [s length] - range.location);
++    return [[[NSAttributedString alloc]
++              initWithString:[s substringWithRange:range]] autorelease];
++}
++
++- (NSUInteger)characterIndexForPoint:(NSPoint)point
++{
++    return NSNotFound;
++}
++
++/* The caret, on the screen: where the candidate list goes. */
++- (NSRect)firstRectForCharacterRange:(NSRange)range
++{
++    if (!IMPL || ![self window])
++        return NSZeroRect;
++    NSRect r = IMPL->caretRect;
++    if (NSIsEmptyRect(r))
++        r = NSMakeRect(r.origin.x, r.origin.y, MAX(r.size.width, 1), MAX(r.size.height, 16));
++    r = [self convertRect:r toView:nil];
++    return [[self window] convertRectToScreen:r];
++}
++
++- (NSArray *)validAttributesForMarkedText
++{
++    return [NSArray arrayWithObjects:NSUnderlineStyleAttributeName, nil];
++}
++
++- (NSInteger)conversationIdentifier
++{
++    return (NSInteger)self;
++}
++
++@end
++
