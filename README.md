@@ -40,6 +40,16 @@ install.sh は、Terminal と WebKit の元のソースを fetch-upstream.sh で
 
 日本語のファイル名を扱うには、GNUstep の文字列を UTF-8 にする必要があります（GNUSTEP_STRING_ENCODING）。install.sh は ~/.login_conf にこれを書きます。次のログインから有効になります。
 
+### パッケージ
+
+ビルドしたものは、全ユーザ用の pkg（NextBSD-ja-input）にまとめられます。日本語化のパッケージ NextBSD-ja が先に必要です。できあがった pkg と入れ方は [nextbsd-ja](https://github.com/wainohito/nextbsd-ja) の Releases にあります。
+
+```sh
+pkg/make-input-pkg.sh 出力先         # ./install.sh のあとで
+```
+
+これは NextBSD の公式のものではありません。
+
 詳しいこと（設定の項目、テスト、変換サーバのビルド）は [English](#english) の節にあります。
 
 ## English
@@ -246,6 +256,26 @@ linked llama back end on FreeBSD (`os(FreeBSD)`), and a clang VFS overlay
 (~/opt/icu-overlay.yaml) that hides NextBSD's
 /usr/include/_foundation_unicode/module.modulemap. The Zenzai models
 (zenz v3.2, CC BY-SA 4.0) go in ~/Library/NBIME/engines/azookey/models.
+
+### The package
+
+pkg/make-input-pkg.sh OUTDIR builds NextBSD-ja-input, which installs all
+of this for every user: the servers with the Swift runtime, anthy and the
+Zenzai models in /Local/Library/NBIME, the bundle, the Dock extra, the
+app and libWebKit.so under /Local, and
+/System/Library/Preferences/GlobalDefaults/NBInputMethod.plist, which
+loads the IME in every app. Run it after the build and ./install.sh.
+
+NextBSD's pkg installs only /usr/local and /var for packages that are
+not NextBSD's own, so the files are kept in
+/usr/local/share/nextbsd-ja-input and pkg/nbjai puts them in place after
+installing (and takes them away before removing, stopping the servers
+first). The package depends on NextBSD-ja (Japanese localization) and
+installs only on the NextBSD build it was made on, since the bundle and
+libWebKit use the desktop's private interfaces. The packages are in the
+Releases of [nextbsd-ja](https://github.com/wainohito/nextbsd-ja).
+
+This is not an official NextBSD project.
 
 ## License
 

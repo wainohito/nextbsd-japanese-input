@@ -1,0 +1,71 @@
+#!/bin/sh
+# nbjai apply | remove | status: put NextBSD-ja-input's files where the
+# system looks for them, or take them away. Run as root; the package runs
+# "apply" after it is installed and "remove" before it is removed.
+#
+# The engines, dictionaries and models (/Local/Library/NBIME) stay in the
+# package and are linked to; the small things are copied, since GNUstep
+# and the Dock look for bundles as directories. Nothing that is already
+# there is replaced. What it put in place is listed in placed, the
+# directories it made in made.
+share=/usr/local/share/nextbsd-ja-input
+P=$share/root
+PL=$share/placed
+MD=$share/made
+LINKS="/Local/Library/NBIME"
+COPIES="/Local/Library/Bundles/NBInputMethod.bundle
+/Local/Library/DockExtras/JapaneseInput.dockextra
+/Local/Applications/JapaneseInput.app
+/Local/Library/Libraries/libWebKit.so.0.0.1
+/Local/Library/Libraries/libWebKit.so.0
+/Local/Library/Libraries/libWebKit.so
+/System/Library/Preferences/GlobalDefaults/NBInputMethod.plist"
+
+mkparent() {	# make DIR's missing parents, listing them in made
+  d=$1; todo=
+  while [ ! -d "$d" ]; do todo="$d $todo"; d=$(dirname "$d"); done
+  for d in $todo; do mkdir "$d" && echo "$d" >> "$MD"; done
+}
+
+place() {	# place HOW PATH
+  t=$2
+  if [ -e "$t" ] || [ -L "$t" ]; then
+    echo "nbjai: $t is there already; left as it is."
+    return
+  fi
+  mkparent "$(dirname "$t")"
+  case $1 in
+    link) ln -s "$P$t" "$t" ;;
+    copy) cp -RP "$P$t" "$t" ;;
+  esac
+  echo "$t" >> "$PL"
+}
+
+apply() {
+  : > "$PL"; : > "$MD"
+  for t in $LINKS; do place link "$t"; done
+  echo "$COPIES" | while IFS= read -r t; do place copy "$t"; done
+  echo "nbjai: done. Log out and in again, then type Japanese with Ctrl+Space."
+}
+
+remove() {
+  # Every user's engine servers from here: first the daemon(8) keeping
+  # each up (its title is "daemon: nbime-NAME[pid]"), else it starts the
+  # server again; then the servers. A user's own ~/Library/NBIME ones stay.
+  for d in $(pgrep -f '^daemon: nbime-(anthy|azookey)'); do
+    pgrep -P "$d" -f '^/Local/Library/NBIME/' >/dev/null && kill "$d"
+  done
+  sleep 1
+  pkill -f '^/Local/Library/NBIME/bin/nbime-' 2>/dev/null
+  [ -f "$PL" ] && tail -r "$PL" | while IFS= read -r t; do rm -rf "$t"; done
+  [ -f "$MD" ] && tail -r "$MD" | while IFS= read -r d; do rmdir "$d" 2>/dev/null; done
+  rm -f "$PL" "$MD"
+  echo "nbjai: Japanese input is taken away. Each user's ~/Library/NBIME (learning, own words) is kept."
+}
+
+case $1 in
+  apply) apply ;;
+  remove) remove ;;
+  status) echo "made for: NextBSD $(cat $share/build)"; [ -f "$PL" ] && cat "$PL" ;;
+  *) echo "usage: nbjai apply | remove | status" >&2; exit 2 ;;
+esac

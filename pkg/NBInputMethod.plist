@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  NextBSD-ja-input: every app loads the Japanese input method. Apps it
+  should stay out of are its ExcludedApps setting (Japanese Input.app).
+  A user's own NSGlobalDomain GSAppKitUserBundles wins over this.
+-->
+<plist version="1.0">
+<dict>
+	<key>GSAppKitUserBundles</key>
+	<array>
+		<string>/Local/Library/Bundles/NBInputMethod.bundle</string>
+	</array>
+</dict>
+</plist>
