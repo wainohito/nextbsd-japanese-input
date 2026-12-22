@@ -27,8 +27,9 @@ mkparent() {	# make DIR's missing parents, listing them in made
   for d in $todo; do mkdir "$d" && echo "$d" >> "$MD"; done
 }
 
-place() {	# place HOW PATH
+place() {	# place HOW PATH (not in the package: nothing to place)
   t=$2
+  [ -e "$P$t" ] || [ -L "$P$t" ] || return 0
   if [ -e "$t" ] || [ -L "$t" ]; then
     echo "nbjai: $t is there already; left as it is."
     return

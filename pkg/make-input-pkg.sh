@@ -20,6 +20,13 @@
 # Each user's learning and dictionary stay in ~/Library/NBIME.
 # The bundle and libWebKit use the desktop's private interfaces, so the
 # package installs only on the NextBSD build it was made on.
+#
+# REUSE=DIR takes /Local/Library/NBIME (servers, their libraries,
+# dictionaries, models, licenses) from DIR, the root/ of an earlier
+# NextBSD-ja-input package, instead of from the build trees: they don't
+# depend on the desktop's build, only the GNUstep parts are built again.
+# libWebKit is left out when ~/Library/Libraries has none (NextBSD 27.1
+# has no WebKit of its own; Browser comes from Software).
 set -e
 out=${1:-$HOME}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -34,6 +41,12 @@ top=/tmp/nbjai-stage
 share=/usr/local/share/nextbsd-ja-input
 rm -rf "$top"; stage=$top$share/root; mkdir -p "$stage"
 N=$stage/Local/Library/NBIME
+if [ -n "$REUSE" ]; then
+	[ -x "$REUSE/Local/Library/NBIME/bin/nbime-azookey" ] || { echo "no servers in $REUSE" >&2; exit 1; }
+	mkdir -p "$stage/Local/Library"
+	cp -Rp "$REUSE/Local/Library/NBIME" "$N"
+	echo "servers, dictionaries, models: from $REUSE"
+else
 mkdir -p "$N/bin" "$N/lib" "$N/engines/anthy" "$N/engines/azookey/models" "$N/LICENSES"
 
 # Servers and azooKey's resource bundles (it finds them beside itself).
@@ -60,6 +73,7 @@ cp -R "$H/engines/anthy/share" "$N/engines/anthy/"
 sed "s|^prefix .*|prefix /Local/Library/NBIME/engines/anthy|" \
     "$H/engines/anthy/anthy-unicode.conf" > "$N/engines/anthy/anthy-unicode.conf"
 cp -p "$H"/engines/azookey/models/v3.2-*.gguf "$N/engines/azookey/models/"
+fi
 
 # GNUstep parts, from the build trees.
 mkdir -p "$stage/Local/Library/Bundles" "$stage/Local/Library/DockExtras" \
@@ -68,22 +82,31 @@ cp -R "$SRC/frontend/NBInputMethod.bundle" "$stage/Local/Library/Bundles/"
 cp -R "$SRC/dockextra/JapaneseInput.dockextra" "$stage/Local/Library/DockExtras/"
 cp -R "$SRC/settings/JapaneseInput.app" "$stage/Local/Applications/"
 W=$stage/Local/Library/Libraries
-cp -p "$HOME/Library/Libraries/libWebKit.so.0.0.1" "$W/"
-ln -s libWebKit.so.0.0.1 "$W/libWebKit.so.0"
-ln -s libWebKit.so.0 "$W/libWebKit.so"
+if [ -f "$HOME/Library/Libraries/libWebKit.so.0.0.1" ]; then
+	cp -p "$HOME/Library/Libraries/libWebKit.so.0.0.1" "$W/"
+	ln -s libWebKit.so.0.0.1 "$W/libWebKit.so.0"
+	ln -s libWebKit.so.0 "$W/libWebKit.so"
+	inweb="text in web pages (WebKit) and in Terminal"
+else
+	rmdir "$W"
+	inweb="text in Terminal"
+	echo "libWebKit: none here, left out"
+fi
 
 G=$stage/System/Library/Preferences/GlobalDefaults
 mkdir -p "$G"
 cp "$here/NBInputMethod.plist" "$G/"
 
-# Licenses.
+# Licenses (with REUSE, they came with the servers).
 L=$N/LICENSES
 cp "$here/input-LICENSES.txt" "$L/README"
+if [ -z "$REUSE" ]; then
 cp "$SRC/../AzooKeyKanaKanjiConverter/LICENSE" "$L/azooKey-MIT.txt"
 cp "$HOME/opt/swift-root/usr/local/share/licenses/swift6-"*/LICENSE "$L/Swift-Apache-2.0.txt"
 for c in "$SRC"/server-azookey/.build/checkouts/*; do
 	for f in "$c"/LICENSE*; do [ -f "$f" ] && cp "$f" "$L/$(basename "$c")-$(basename "$f")"; done
 done
+fi
 
 find "$stage" -name '._*' -delete
 echo "$ver $build" > "$top$share/build"
@@ -101,7 +124,7 @@ desc: <<EOD
 Japanese input for every app on the NextBSD desktop: azooKey (with the
 Zenzai neural model) or anthy, chosen in Japanese Input (in
 /Local/Applications) or from the Dock's Japanese Input item. Includes
-text in web pages (WebKit) and in Terminal (with NextBSD-ja's Terminal).
+$inweb (with NextBSD-ja's Terminal).
 
 Switch with Ctrl+Space, or tap left Command for English and right
 Command for kana. Log out and in again after installing.
