@@ -1,6 +1,6 @@
 #!/bin/sh
 # make-input-pkg.sh OUTDIR: build the NextBSD-ja-input package (Japanese
-# input: azooKey with Zenzai, and anthy) on NextBSD, from this tree after
+# input: Mozc, and azooKey with Zenzai) on NextBSD, from this tree after
 # the build and ./install.sh (servers, bundle, Dock extra, app, libWebKit).
 #
 # NextBSD's pkg installs only /usr/local and /var from other packages, so
@@ -8,7 +8,7 @@
 # (post-install) puts them where the system looks for every user's things;
 # nothing of NextBSD's is replaced, and pre-deinstall takes them away:
 #   /Local/Library/NBIME            engine servers, the libraries they need
-#                                   (Swift's runtime, anthy), dictionaries
+#                                   (Swift's runtime), dictionaries
 #                                   and the Zenzai models
 #   /Local/Library/Bundles          NBInputMethod.bundle, the IME in apps
 #   /Local/Library/DockExtras       JapaneseInput.dockextra
@@ -21,8 +21,8 @@
 # The bundle and libWebKit use the desktop's private interfaces, so the
 # package installs only on the NextBSD build it was made on.
 #
-# REUSE=DIR takes /Local/Library/NBIME (servers, their libraries,
-# dictionaries, models, licenses) from DIR, the root/ of an earlier
+# REUSE=DIR takes azooKey (server, its libraries, dictionary, models,
+# licenses) from DIR, the root/ of an earlier
 # NextBSD-ja-input package, instead of from the build trees: they don't
 # depend on the desktop's build, only the GNUstep parts are built again.
 # libWebKit is left out when ~/Library/Libraries has none (NextBSD 27.1
@@ -45,18 +45,20 @@ if [ -n "$REUSE" ]; then
 	[ -x "$REUSE/Local/Library/NBIME/bin/nbime-azookey" ] || { echo "no servers in $REUSE" >&2; exit 1; }
 	mkdir -p "$stage/Local/Library"
 	cp -Rp "$REUSE/Local/Library/NBIME" "$N"
-	echo "servers, dictionaries, models: from $REUSE"
+	# anthy was in packages before Mozc took its place.
+	rm -rf "$N/bin/nbime-anthy" "$N/engines/anthy" "$N"/lib/libanthy*
+	echo "azooKey: from $REUSE"
 else
-mkdir -p "$N/bin" "$N/lib" "$N/engines/anthy" "$N/engines/azookey/models" "$N/LICENSES"
+mkdir -p "$N/bin" "$N/lib" "$N/engines/azookey/models" "$N/LICENSES"
 
 # Servers and azooKey's resource bundles (it finds them beside itself).
 P=$SRC/server-azookey/.build/out/Products/Release-freebsd-x86_64
-install -m 755 "$P/nbime-azookey" "$SRC/server-anthy/nbime-anthy" "$SRC/nbime-start.sh" "$N/bin/"
+install -m 755 "$P/nbime-azookey" "$N/bin/"
 cp -R "$P"/*.bundle "$N/bin/"
 
 # The libraries they need from outside the base system: Swift's runtime
-# and anthy, found by nbime-start.sh's LD_LIBRARY_PATH.
-for l in $(ldd "$N/bin/nbime-azookey" "$N/bin/nbime-anthy" | awk '$3 ~ /^\// {print $3}' | sort -u); do
+# found by nbime-start.sh's LD_LIBRARY_PATH.
+for l in $(ldd "$N/bin/nbime-azookey" | awk '$3 ~ /^\// {print $3}' | sort -u); do
 	pkg which -q "$l" >/dev/null 2>&1 && continue	# NextBSD's own
 	case $l in /lib/*|/usr/lib/*) continue ;; esac
 	cp -L "$l" "$N/lib/$(basename "$l")"
@@ -68,12 +70,13 @@ for f in "$N"/lib/*; do
 	[ -n "$so" ] && [ ! -e "$N/lib/$so" ] && ln -s "$(basename "$f")" "$N/lib/$so"
 done
 
-# anthy's dictionary and a configuration naming where it is now.
-cp -R "$H/engines/anthy/share" "$N/engines/anthy/"
-sed "s|^prefix .*|prefix /Local/Library/NBIME/engines/anthy|" \
-    "$H/engines/anthy/anthy-unicode.conf" > "$N/engines/anthy/anthy-unicode.conf"
 cp -p "$H"/engines/azookey/models/v3.2-*.gguf "$N/engines/azookey/models/"
 fi
+
+# Mozc (server-mozc built, and server-mozc/get-mozc.sh run).
+install -m 755 "$SRC/server-mozc/nbime-mozc" "$SRC/nbime-start.sh" "$N/bin/"
+rm -rf "$N/engines/mozc"
+cp -R "$SRC/server-mozc/mozc" "$N/engines/mozc"
 
 # GNUstep parts, from the build trees.
 mkdir -p "$stage/Local/Library/Bundles" "$stage/Local/Library/DockExtras" \
@@ -119,10 +122,10 @@ cat > /tmp/nbjai-manifest <<EOF
 name: "$name"
 version: "$pver"
 origin: "nextbsd/ja-input"
-comment: "Japanese input for NextBSD $ver ($build): azooKey with Zenzai, and anthy"
+comment: "Japanese input for NextBSD $ver ($build): Mozc, and azooKey with Zenzai"
 desc: <<EOD
-Japanese input for every app on the NextBSD desktop: azooKey (with the
-Zenzai neural model) or anthy, chosen in Japanese Input (in
+Japanese input for every app on the NextBSD desktop: Mozc, or azooKey (with the
+Zenzai neural model), chosen in Japanese Input (in
 /Local/Applications) or from the Dock's Japanese Input item. Includes
 $inweb (with NextBSD-ja's Terminal).
 

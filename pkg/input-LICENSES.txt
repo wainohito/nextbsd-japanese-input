@@ -1,7 +1,7 @@
 NextBSD-ja-input: what is in it, and under which licenses
 
 NBInputMethod (the IME, its Dock item and settings app, the engine
-servers nbime-azookey and nbime-anthy): MIT License.
+servers nbime-azookey and nbime-mozc): MIT License.
 https://github.com/wainohito/nextbsd-japanese-input
 libWebKit.so: NextBSD's WebKit GNUstep layer (nextbsd/WebKit) with the
 input method bridge, under that layer's license.
@@ -13,9 +13,9 @@ llama.cpp (azooKey's fork, linked in nbime-azookey): MIT License.
 Zenzai models (engines/azookey/models/v3.2-*.gguf), zenz by Miwa Keita:
   Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0).
   https://huggingface.co/Miwa-Keita
-anthy-unicode (lib/libanthy*-unicode.so*, engines/anthy/share), from
-  FreeBSD's ja-anthy-unicode package: GNU LGPL 2.1 (library) and the
-  licenses its dictionary files state. https://github.com/fujiwarat/anthy-unicode
+Mozc (engines/mozc/mozc_server), from FreeBSD's ja-mozc-server package:
+  BSD 3-Clause, its dictionary's NAIST license and those of the libraries
+  in it, all in engines/mozc/LICENSES. https://github.com/google/mozc
 Swift runtime and Foundation (lib/libswift*, libFoundation*, libdispatch,
   libBlocksRuntime, lib_FoundationICU): Apache License 2.0 with the
   Runtime Library Exception, Swift-Apache-2.0.txt; ICU data and code:

@@ -53,7 +53,7 @@ remove() {
   # Every user's engine servers from here: first the daemon(8) keeping
   # each up (its title is "daemon: nbime-NAME[pid]"), else it starts the
   # server again; then the servers. A user's own ~/Library/NBIME ones stay.
-  for d in $(pgrep -f '^daemon: nbime-(anthy|azookey)'); do
+  for d in $(pgrep -f '^daemon: nbime-(anthy|mozc|azookey)'); do
     pgrep -P "$d" -f '^/Local/Library/NBIME/' >/dev/null && kill "$d"
   done
   sleep 1

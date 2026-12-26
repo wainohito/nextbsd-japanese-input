@@ -3,7 +3,11 @@ obj/
 *.o
 *.so
 *.d
-server-anthy/nbime-anthy
+server-mozc/nbime-mozc
+server-mozc/mozc/
+server-mozc/*.pkg
+server-mozc/*.part
+server-mozc/unpack.*
 # fetch-upstream.sh
 terminal/src/
 terminal/upstream/

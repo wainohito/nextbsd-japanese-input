@@ -27,9 +27,6 @@
 "xsmall (light, 20 MB)" = "xsmall (軽量、約 20 MB)";
 " - not installed" = " - 未インストール";
 "Model:" = "モデル:";
-"anthy (lighter)" = "anthy (軽さ優先)";
-"Light and fast conversion of the classic kind." = "軽く速い、昔ながらの変換です。";
-"Servers:  azooKey %@" = "変換サーバ:  azooKey %@";
 "Restart" = "再起動";
 "Punctuation:" = "句読点:";
 "Space:" = "スペース:";
@@ -78,4 +75,10 @@
 "Full-width letters (again: UPPER, Capital)" = "全角英数 (押すたびに大文字、先頭大文字)";
 "Half-width letters (the same)" = "半角英数 (同上)";
 "none" = "なし";
-"No conversion engine is installed. Install the engines package and log in again." = "変換エンジンがありません。パッケージをインストールし、ログインし直してください。";
+"Mozc (standard)" = "Mozc (標準)";
+"Fast and light." = "速くて軽い、標準のエンジンです。";
+"Not installed. It is in the nbime-mozc package." = "入っていません。nbime-mozc パッケージで追加できます。";
+"Not installed. It is in the nbime-azookey package." = "入っていません。nbime-azookey パッケージで追加できます。";
+"Mozc: %@" = "Mozc: %@";
+"azooKey: %@" = "azooKey: %@";
+"No conversion engine is installed. Install the nbime-mozc package and log in again." = "変換エンジンが入っていません。nbime-mozc パッケージを入れて、ログインし直してください。";

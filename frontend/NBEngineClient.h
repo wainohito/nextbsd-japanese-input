@@ -15,7 +15,7 @@
 
 @interface NBEngineClient : NSObject
 
-/* "anthy" or "azookey": the socket is /tmp/nbime-<uid>/<engine>.sock */
+/* "mozc" or "azookey": the socket is /tmp/nbime-<uid>/<engine>.sock */
 - (instancetype) initWithEngine: (NSString *)engine;
 @property (nonatomic, readonly) NSString *engine;
 

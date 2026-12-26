@@ -5,7 +5,7 @@ stream socket:
 
     /tmp/nbime-<uid>/<engine>.sock        (directory mode 0700)
 
-e.g. `/tmp/nbime-5000/anthy.sock`, `/tmp/nbime-5000/azookey.sock`.
+e.g. `/tmp/nbime-5000/mozc.sock`, `/tmp/nbime-5000/azookey.sock`.
 
 Requests and replies are UTF-8 lines ending in `\n`. Fields are separated by
 `\t`; clients replace tabs and newlines inside fields with spaces. A client
@@ -25,7 +25,7 @@ may send several requests on one connection.
        <candidate n>
 
 `left-context` is the text before the caret (up to ~40 characters, may be
-empty). Engines that cannot use it ignore it (anthy); azooKey passes it to
+empty). Mozc gets it as the text before the caret; azooKey passes it to
 Zenzai. Candidates are whole-reading conversions, best first.
 
 ## SEGMENT (v1)
@@ -68,9 +68,9 @@ Reads the user dictionary again: `~/Library/NBIME/userdict.tsv`, one word
 a line, `reading <TAB> word <TAB> kind` (kind: 名詞, 人名 or 地名; `#`
 starts a comment). Servers also read it when they start. azooKey takes
 the words as its dynamic user dictionary (and prefers a conversion that
-has one over Zenzai's choice when Zenzai left it out); anthy puts them in
-its private dictionary, and takes out the ones it put there before
-(listed in `~/Library/NBIME/anthy-userdict.applied`).
+has one over Zenzai's choice when Zenzai left it out); Mozc gets
+them as its own user dictionary, written anew each time in
+`~/Library/NBIME/mozc`.
 
 ## Errors
 

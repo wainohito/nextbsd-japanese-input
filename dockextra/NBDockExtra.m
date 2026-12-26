@@ -55,7 +55,7 @@
 
   NSPanel *_panel;
   NSTextField *_modeLabel, *_serverLabel;
-  NSButton *_japanese, *_direct, *_azookey, *_anthy, *_zenzai;
+  NSButton *_japanese, *_direct, *_mozc, *_azookey, *_zenzai;
   NSButton *_restart, *_settings;
 }
 
@@ -182,7 +182,7 @@ plate_rect(NSRect cell)
 {
   if ([[self _engine] isEqualToString: @"azookey"])
     return [NBIMESetting(@"Zenzai") boolValue] ? @"azooKey + Zenzai" : @"azooKey";
-  return @"anthy";
+  return @"Mozc";
 }
 
 - (NSString *) _modeTitle
@@ -267,15 +267,15 @@ japanese_title(NSString *sep)
 
   [v addSubview: label(NSMakeRect(x, y, w, PXRowHeight), NBIMEString(@"Conversion Engine"), nil)];
   y += PXRowHeight + PXLabelGap;
+  _mozc = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSRadioButton
+		  title: NBIMEString(@"Mozc (standard)") action: @selector(chooseEngine:) in: v];
+  y += PXCheckLine;
   _azookey = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSRadioButton
 		     title: NBIMEString(@"azooKey (smarter)") action: @selector(chooseEngine:) in: v];
   y += PXCheckLine;
   _zenzai = [self _button: NSMakeRect(x + PXIndent, y, w - PXIndent, PXCheckHeight)
 		     type: NSSwitchButton title: NBIMEString(@"Zenzai (uses context)")
 		   action: @selector(toggleZenzai:) in: v];
-  y += PXCheckLine;
-  _anthy = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSRadioButton
-		   title: NBIMEString(@"anthy (lighter)") action: @selector(chooseEngine:) in: v];
   y += PXCheckHeight + PXStackGap;
 
   _serverLabel = label(NSMakeRect(x, y + 3, w - PXButtonWidth - 8, PXRowHeight - 4),
@@ -318,7 +318,7 @@ japanese_title(NSString *sep)
   NSString *engine = [self _engine];
   BOOL azookey = [engine isEqualToString: @"azookey"];
   NSString *zenzai = NBIMEZenzaiState();
-  BOOL anthyUp = NBIMEEngineRequest(@"anthy", @"PING") != nil;
+  BOOL mozcUp = NBIMEEngineRequest(@"mozc", @"PING") != nil;
 
   [_modeLabel setStringValue: _haveClient
 	      ? [NSString stringWithFormat: NBIMEString(@"Mode (%@)"), _app]
@@ -329,13 +329,15 @@ japanese_title(NSString *sep)
   [_direct setState: (_haveClient && !_enabled) ? NSOnState : NSOffState];
 
   [_azookey setState: azookey ? NSOnState : NSOffState];
-  [_anthy setState: azookey ? NSOffState : NSOnState];
+  [_mozc setState: azookey ? NSOffState : NSOnState];
+  [_mozc setEnabled: NBIMEEngineInstalled(@"mozc")];
+  [_azookey setEnabled: NBIMEEngineInstalled(@"azookey")];
   [_zenzai setEnabled: azookey && zenzai != nil && ![zenzai isEqualToString: @"none"]];
   [_zenzai setState: [zenzai isEqualToString: @"on"] ? NSOnState : NSOffState];
 
-  BOOL up = azookey ? zenzai != nil : anthyUp;
+  BOOL up = azookey ? zenzai != nil : mozcUp;
   [_serverLabel setStringValue: up ? NBIMEString(@"Servers: running") : NBIMEString(@"Servers: stopped")];
-  [_restart setTitle: (zenzai != nil && anthyUp) ? NBIMEString(@"Restart") : NBIMEString(@"Start")];
+  [_restart setTitle: up ? NBIMEString(@"Restart") : NBIMEString(@"Start")];
 }
 
 - (void) _showPanel
@@ -417,26 +419,32 @@ check_image(void)
   /* Engine. */
   [menu addItem: [NSMenuItem separatorItem]];
   NSString *engine = [self _engine];
-  BOOL anthy = NBIMEEngineRequest(@"anthy", @"PING") != nil;
+  BOOL azookey = [engine isEqualToString: @"azookey"];
+  BOOL mozcUp = NBIMEEngineRequest(@"mozc", @"PING") != nil;
   NSString *zenzai = NBIMEZenzaiState();
-  item = [self _add: menu title: zenzai ? NBIMEString(@"azooKey (smarter)") : NBIMEString(@"azooKey (smarter) - stopped")
-	     action: @selector(chooseEngine:)];
-  [item setRepresentedObject: @"azookey"];
-  [item setState: [engine isEqualToString: @"azookey"] ? NSOnState : NSOffState];
-  item = [self _add: menu title: anthy ? NBIMEString(@"anthy (lighter)") : NBIMEString(@"anthy (lighter) - stopped")
-	     action: @selector(chooseEngine:)];
-  [item setRepresentedObject: @"anthy"];
-  [item setState: [engine isEqualToString: @"anthy"] ? NSOnState : NSOffState];
+  if (NBIMEEngineInstalled(@"mozc"))
+    {
+      item = [self _add: menu title: mozcUp ? NBIMEString(@"Mozc (standard)") : NBIMEString(@"Mozc (standard) - stopped")
+		 action: @selector(chooseEngine:)];
+      [item setRepresentedObject: @"mozc"];
+      [item setState: azookey ? NSOffState : NSOnState];
+    }
+  if (NBIMEEngineInstalled(@"azookey"))
+    {
+      item = [self _add: menu title: zenzai ? NBIMEString(@"azooKey (smarter)") : NBIMEString(@"azooKey (smarter) - stopped")
+		 action: @selector(chooseEngine:)];
+      [item setRepresentedObject: @"azookey"];
+      [item setState: azookey ? NSOnState : NSOffState];
 
-  /* Zenzai: azooKey's neural re-ranking, when a model is loaded. */
-  BOOL hasModel = zenzai != nil && ![zenzai isEqualToString: @"none"];
-  item = [self _add: menu title: NBIMEString(@"Zenzai (uses context)")
-	     action: hasModel && [engine isEqualToString: @"azookey"]
-			? @selector(toggleZenzai:) : NULL];
-  [item setState: [zenzai isEqualToString: @"on"] ? NSOnState : NSOffState];
+      /* Zenzai: azooKey's neural re-ranking, when a model is loaded. */
+      BOOL hasModel = zenzai != nil && ![zenzai isEqualToString: @"none"];
+      item = [self _add: menu title: NBIMEString(@"Zenzai (uses context)")
+		 action: hasModel && azookey ? @selector(toggleZenzai:) : NULL];
+      [item setState: [zenzai isEqualToString: @"on"] ? NSOnState : NSOffState];
+    }
 
   [menu addItem: [NSMenuItem separatorItem]];
-  [self _add: menu title: (anthy && zenzai) ? NBIMEString(@"Restart Servers") : NBIMEString(@"Start Servers")
+  [self _add: menu title: (azookey ? zenzai != nil : mozcUp) ? NBIMEString(@"Restart Servers") : NBIMEString(@"Start Servers")
       action: @selector(restartServers:)];
 
   item = [self _settingsItem];
@@ -473,7 +481,7 @@ check_image(void)
   NSString *engine = [sender respondsToSelector: @selector(representedObject)]
     ? [sender representedObject] : nil;
   if (engine == nil)
-    engine = (sender == _azookey) ? @"azookey" : @"anthy";
+    engine = (sender == _azookey) ? @"azookey" : @"mozc";
   NBIMESetSetting(@"Engine", engine);
   [[NSDistributedNotificationCenter defaultCenter]
     postNotificationName: NBIMESetEngineRequest object: nil

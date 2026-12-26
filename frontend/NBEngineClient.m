@@ -84,7 +84,7 @@ start_servers(void)
   setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
   if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0)
     {
-      /* Start the servers, and give this one up to 3 s (anthy is up in
+      /* Start the servers, and give this one up to 3 s (Mozc is up in
 	 well under a second, azooKey in about one), so the first
 	 conversion isn't left in kana. */
       BOOL up = NO;

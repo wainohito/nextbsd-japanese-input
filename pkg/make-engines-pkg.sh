@@ -1,41 +1,77 @@
 #!/bin/sh
-# make-engines-pkg.sh NBIMEDIR OUTDIR: package the conversion engines alone,
-# for a NextBSD desktop that has the GNUstep parts (nextbsd-desktop builds
-# them from this repository). NBIMEDIR is an NBIME folder as
-# make-input-pkg.sh fills it: bin, lib, engines, LICENSES.
+# make-engines-pkg.sh mozc OUTDIR
+# make-engines-pkg.sh azookey OUTDIR NBIMEDIR
+#
+# Packages a conversion engine alone, for a NextBSD desktop that has the
+# GNUstep parts (nextbsd-desktop builds them from this repository):
+#   nbime-mozc      Mozc, the standard engine, and nbime-start.sh. Build
+#                   server-mozc and run server-mozc/get-mozc.sh first.
+#   nbime-azookey   azooKey with Zenzai, beside it. NBIMEDIR is an NBIME
+#                   folder with azooKey in it (~/Library/NBIME after
+#                   install.sh, or NextBSD-ja-input's).
+#
+# ARCH=arm64 marks the package for arm64, when its programs were built for
+# it on another machine (get-mozc.sh arm64).
 #
 # Everything goes to /usr/local/lib/nbime, where NextBSD's pkg lets other
 # packages install, so there are no scripts to put files in place. Nothing
 # here depends on the desktop's build. The IME, its Dock extra and its
-# settings find the folder by themselves (NBIMEProgramDir).
+# settings find the engines by themselves (NBIMEProgramDir).
 set -e
-src=${1:?NBIMEDIR} out=${2:-$HOME}
+engine=$1 out=${2:?OUTDIR}
 here=$(cd "$(dirname "$0")/.." && pwd)
-name=nbime-engines
-ver=${VERSION:-0.1.$(date +%Y%m%d)}
+ver=${VERSION:-0.2.$(date +%Y%m%d)}
 dst=/usr/local/lib/nbime
 top=$(mktemp -d /tmp/nbime-engines.XXXXXX)
-mkdir -p "$top$dst"
-( cd "$src" && tar cf - bin lib engines LICENSES ) | tar xf - -C "$top$dst"
-install -m 755 "$here/nbime-start.sh" "$top$dst/bin/"
-# anthy's configuration names its dictionary's place.
-conf=$top$dst/engines/anthy/anthy-unicode.conf
-sed "s|^prefix .*|prefix $dst/engines/anthy|" "$conf" > "$conf.new" && mv "$conf.new" "$conf"
-for f in bin/nbime-anthy bin/nbime-azookey engines/anthy/anthy-unicode.conf LICENSES/README; do
-	[ -s "$top$dst/$f" ] || { echo "missing: $f" >&2; exit 1; }
+trap 'rm -rf "$top" "$top.plist" "$top.manifest"' EXIT
+D=$top$dst
+mkdir -p "$D/bin" "$D/engines"
+case $engine in
+mozc)
+	comment="Mozc for Japanese input, the standard conversion engine"
+	desc="Mozc's conversion server (from FreeBSD's ja-mozc-server) and nbime-mozc, which connects it to the NextBSD desktop's Japanese input. Log out and in again after installing."
+	licenses=$dst/engines/mozc/LICENSES deps=
+	install -m 755 "$here/server-mozc/nbime-mozc" "$here/nbime-start.sh" "$D/bin/"
+	cp -R "$here/server-mozc/mozc" "$D/engines/mozc"
+	cp "$here/LICENSE" "$D/engines/mozc/LICENSES/nbime-mozc-MIT"
+	need="bin/nbime-mozc bin/nbime-start.sh engines/mozc/mozc_server engines/mozc/LICENSES/BSD3CLAUSE" ;;
+azookey)
+	src=${3:?NBIMEDIR}
+	comment="azooKey with Zenzai for Japanese input, a second conversion engine"
+	desc="azooKey's conversion server, its dictionary and the Zenzai models for the NextBSD desktop's Japanese input. More accurate than Mozc, with more memory. Choose it in Japanese Input after installing."
+	licenses=$dst/LICENSES
+	deps="deps: { nbime-mozc: { origin: \"japanese/nbime-mozc\", version: \"$ver\" } }"
+	( cd "$src" && tar cf - --exclude 'libanthy*' --exclude 'anthy*' --exclude README \
+	    bin/nbime-azookey bin/*.bundle lib engines/azookey/models LICENSES ) | tar xf - -C "$D"
+	need="bin/nbime-azookey engines/azookey/models/v3.2-small.gguf lib/libswiftCore.so LICENSES/azooKey-MIT.txt" ;;
+*)	echo "usage: make-engines-pkg.sh mozc OUTDIR | azookey OUTDIR NBIMEDIR" >&2; exit 2 ;;
+esac
+for f in $need; do
+	[ -s "$D/$f" ] || { echo "missing: $f" >&2; exit 1; }
 done
+find "$top" -name '._*' -delete
 ( cd "$top" && find . ! -type d | sed 's|^\.||' ) > "$top.plist"
 cat > "$top.manifest" <<EOM
-name: "$name"
+name: "nbime-$engine"
 version: "$ver"
-origin: "japanese/nbime-engines"
-comment: "Conversion engines for Japanese input: azooKey with Zenzai, and anthy"
-desc: "The engine servers, dictionaries and models for the NextBSD desktop's Japanese input. Log out and in again after installing. Licenses are in $dst/LICENSES."
+origin: "japanese/nbime-$engine"
+comment: "$comment"
+desc: "$desc Licenses are in $licenses."
 maintainer: "wainohito"
 www: "https://github.com/wainohito/nextbsd-japanese-input"
 prefix: "/usr/local"
 categories: [ "japanese" ]
+$deps
 EOM
 mkdir -p "$out"
-pkg create -M "$top.manifest" -p "$top.plist" -r "$top" -o "$out"
-ls -la "$out/$name-$ver.pkg"
+case ${ARCH:-$(uname -m)} in
+amd64|x86_64)	cpu=x86-64 abi=amd64 ;;
+arm64|aarch64)	cpu=aarch64 abi=aarch64 ;;
+*)	echo "unknown ARCH" >&2; exit 1 ;;
+esac
+for f in "$D"/bin/nbime-mozc "$D"/bin/nbime-azookey "$D"/engines/mozc/mozc_server; do
+	[ ! -e "$f" ] || file -b "$f" | grep -q "$cpu" || { echo "$(basename "$f") is not for $cpu" >&2; exit 1; }
+done
+# This system's ABI (NextBSD:27:amd64), with the package's processor.
+ABI=$(pkg config ABI | sed "s/[^:]*$/$abi/") pkg create -M "$top.manifest" -p "$top.plist" -r "$top" -o "$out"
+ls -la "$out/nbime-$engine-$ver.pkg"

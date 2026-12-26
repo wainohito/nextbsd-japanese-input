@@ -8,7 +8,6 @@
 "Conversion Engine" = "変換エンジン";
 "azooKey (smarter)" = "azooKey (賢さ優先)";
 "Zenzai (uses context)" = "Zenzai (AI で文脈を考慮)";
-"anthy (lighter)" = "anthy (軽さ優先)";
 "Servers" = "変換サーバ";
 "Restart" = "再起動";
 "Japanese Input" = "日本語入力";
@@ -19,8 +18,9 @@
 "Start" = "起動";
 "(No Japanese input in this app)" = "(このアプリでは日本語入力を使えません)";
 "azooKey (smarter) - stopped" = "azooKey (賢さ優先) - 停止中";
-"anthy (lighter) - stopped" = "anthy (軽さ優先) - 停止中";
 "Restart Servers" = "変換サーバを再起動";
 "Start Servers" = "変換サーバを起動";
 "Servers: starting..." = "変換サーバ: 起動中...";
 "none" = "なし";
+"Mozc (standard)" = "Mozc (標準)";
+"Mozc (standard) - stopped" = "Mozc (標準) - 停止中";

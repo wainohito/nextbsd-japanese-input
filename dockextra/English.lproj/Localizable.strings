@@ -8,7 +8,6 @@
 "Conversion Engine" = "Conversion Engine";
 "azooKey (smarter)" = "azooKey (smarter)";
 "Zenzai (uses context)" = "Zenzai (uses context)";
-"anthy (lighter)" = "anthy (lighter)";
 "Servers" = "Servers";
 "Restart" = "Restart";
 "Japanese Input" = "Japanese Input";
@@ -19,8 +18,9 @@
 "Start" = "Start";
 "(No Japanese input in this app)" = "(No Japanese input in this app)";
 "azooKey (smarter) - stopped" = "azooKey (smarter) - stopped";
-"anthy (lighter) - stopped" = "anthy (lighter) - stopped";
 "Restart Servers" = "Restart Servers";
 "Start Servers" = "Start Servers";
 "Servers: starting..." = "Servers: starting...";
 "none" = "none";
+"Mozc (standard)" = "Mozc (standard)";
+"Mozc (standard) - stopped" = "Mozc (standard) - stopped";

@@ -97,7 +97,7 @@ nblog(NSString *fmt, ...)
 	    objectForKey: @"NBIMEngine"] != nil)
 	_engineName = [d stringForKey: @"NBIMEngine"];
       if (_engineName == nil)
-	_engineName = @"anthy";
+	_engineName = @"mozc";
       _romaji = [NBRomaji new];
       _client = [[NBEngineClient alloc] initWithEngine: _engineName];
       _state = NBIdle;

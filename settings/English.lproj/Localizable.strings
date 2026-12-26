@@ -27,9 +27,6 @@
 "xsmall (light, 20 MB)" = "xsmall (light, 20 MB)";
 " - not installed" = " - not installed";
 "Model:" = "Model:";
-"anthy (lighter)" = "anthy (lighter)";
-"Light and fast conversion of the classic kind." = "Light and fast conversion of the classic kind.";
-"Servers:  azooKey %@" = "Servers:  azooKey %@";
 "Restart" = "Restart";
 "Punctuation:" = "Punctuation:";
 "Space:" = "Space:";
@@ -78,4 +75,10 @@
 "Full-width letters (again: UPPER, Capital)" = "Full-width letters (again: UPPER, Capital)";
 "Half-width letters (the same)" = "Half-width letters (the same)";
 "none" = "none";
-"No conversion engine is installed. Install the engines package and log in again." = "No conversion engine is installed. Install the engines package and log in again.";
+"Mozc (standard)" = "Mozc (standard)";
+"Fast and light." = "Fast and light.";
+"Not installed. It is in the nbime-mozc package." = "Not installed. It is in the nbime-mozc package.";
+"Not installed. It is in the nbime-azookey package." = "Not installed. It is in the nbime-azookey package.";
+"Mozc: %@" = "Mozc: %@";
+"azooKey: %@" = "azooKey: %@";
+"No conversion engine is installed. Install the nbime-mozc package and log in again." = "No conversion engine is installed. Install the nbime-mozc package and log in again.";

@@ -64,7 +64,7 @@ NSDictionary *
 NBIMESettings(void)
 {
   NSMutableDictionary *s = [NSMutableDictionary dictionaryWithObjectsAndKeys:
-    @"anthy", @"Engine",
+    @"mozc", @"Engine",
     [NSNumber numberWithBool: YES], @"Zenzai",
     @"small", @"ZenzaiModel",
     [NSNumber numberWithInteger: NBIMEPunctuationJapanese], @"Punctuation",
@@ -75,6 +75,18 @@ NBIMESettings(void)
     @"ctrl-space", @"ToggleKey",
     NBIMEDefaultExcludedApps(), @"ExcludedApps", nil];
   [s addEntriesFromDictionary: saved_settings()];
+  /* What there is of the engine chosen: Mozc took anthy's place, and one
+     that isn't installed gives way to one that is. */
+  NSString *engine = [s objectForKey: @"Engine"];
+  if (![engine isEqual: @"azookey"])
+    engine = @"mozc";
+  if (!NBIMEEngineInstalled(engine))
+    {
+      NSString *other = [engine isEqual: @"mozc"] ? @"azookey" : @"mozc";
+      if (NBIMEEngineInstalled(other))
+	engine = other;
+    }
+  [s setObject: engine forKey: @"Engine"];
   return s;
 }
 
@@ -200,6 +212,14 @@ NBIMEEnginesInstalled(void)
 }
 
 BOOL
+NBIMEEngineInstalled(NSString *engine)
+{
+  return [[NSFileManager defaultManager] isExecutableFileAtPath:
+    [NBIMEProgramDir() stringByAppendingPathComponent:
+      [@"bin/nbime-" stringByAppendingString: engine]]];
+}
+
+BOOL
 NBIMERunStartScript(NSString *arg)
 {
   NSString *script = [NBIMEProgramDir() stringByAppendingPathComponent:
@@ -305,7 +325,7 @@ NBIMESetUserDictEntries(NSArray *entries)
 			    withIntermediateDirectories: YES attributes: nil error: NULL];
   BOOL ok = [text writeToFile: userdict_path() atomically: YES
 		     encoding: NSUTF8StringEncoding error: NULL];
-  NBIMEEngineRequest(@"anthy", @"USERDICT");
+  NBIMEEngineRequest(@"mozc", @"USERDICT");
   NBIMEEngineRequest(@"azookey", @"USERDICT");
   return ok;
 }

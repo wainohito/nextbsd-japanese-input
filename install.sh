@@ -6,7 +6,8 @@
 #   ~/Applications               JapaneseInput.app (the settings)
 #   ~/Library/Libraries          libWebKit.so (Browser.app's pages)
 # and enables the IME in every app (NSGlobalDomain GSAppKitUserBundles).
-# Build first: make -C server-anthy; server-azookey/build.sh.
+# Build first: make -C server-mozc; server-mozc/get-mozc.sh; and, for
+# azooKey, server-azookey/build.sh.
 # terminal/ and webkit-gnustep/ need their NextBSD sources: fetch-upstream.sh
 # gets them (run here when they are missing).
 set -e
@@ -14,11 +15,16 @@ cd "$(dirname "$0")"
 [ -d terminal/src ] && [ -d webkit-gnustep/src ] || ./fetch-upstream.sh
 N=$HOME/Library/NBIME/bin
 mkdir -p "$N"
-install -m 755 server-anthy/nbime-anthy "$N/"
+rm -f "$N/nbime-anthy"
+install -m 755 server-mozc/nbime-mozc "$N/"
+mkdir -p "$N/../engines"
+rm -rf "$N/../engines/mozc"
+cp -R server-mozc/mozc "$N/../engines/mozc"
 P=server-azookey/.build/out/Products/Release-freebsd-x86_64
-install -m 755 $P/nbime-azookey "$N/"
+[ -x $P/nbime-azookey ] && install -m 755 $P/nbime-azookey "$N/"
 # azooKey finds its dictionary in resource bundles beside the binary.
 for b in $P/*.bundle; do
+	[ -d "$b" ] || continue
 	rm -rf "$N/$(basename $b)"
 	cp -R "$b" "$N/"
 done

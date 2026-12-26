@@ -15,28 +15,24 @@
 # graphical logins no user session yet: nextbsd/nextbsd-userland#372.)
 # The programs: where this script is (~/Library/NBIME from install.sh, or
 # /Local/Library/NBIME from the NextBSD-ja-input package). Its lib holds
-# the libraries they need (Swift's runtime, anthy) when it's a package.
+# the libraries they need (Swift's runtime) when it's a package. Each engine
+# is there or not: they are packages of their own.
 N=$(cd "$(dirname "$0")/.." && pwd)
 [ -d "$N/lib" ] && export LD_LIBRARY_PATH="$N/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-SRC=$HOME/src/nbime
 SOCK=/tmp/nbime-$(id -u)
 LOGS=$HOME/Library/Logs
 mkdir -p "$SOCK" "$LOGS" && chmod 700 "$SOCK"
 
-# Installed servers first (install.sh), else the build trees.
-bin() {
-	if [ -x "$N/bin/$1" ]; then echo "$N/bin/$1"; else echo "$2"; fi
-}
 supervised() { [ -r "$SOCK/$1.pid" ] && kill -0 "$(cat "$SOCK/$1.pid")" 2>/dev/null; }
 alive() { [ -S "$SOCK/$1.sock" ] && printf 'PING\n' | nc -U -w 2 "$SOCK/$1.sock" 2>/dev/null | grep -q '^OK'; }
 
 stop() {
-	for e in anthy azookey; do
+	for e in anthy mozc azookey; do		# anthy: before Mozc
 		supervised $e && kill "$(cat "$SOCK/$e.pid")"
 		rm -f "$SOCK/$e.pid"
 	done
 	# Servers started some other way (by hand, older versions).
-	pkill -U "$(id -u)" -f 'nbime-(anthy|azookey)( |$)'
+	pkill -U "$(id -u)" -f 'nbime-(anthy|mozc|azookey)( |$)'
 	sleep 1
 }
 
@@ -57,9 +53,14 @@ stop)	stop; exit 0 ;;
 restart) stop ;;
 esac
 
-A=$N/engines/anthy
-start anthy "$(bin nbime-anthy "$SRC/server-anthy/nbime-anthy")" \
-    -c "$A/anthy-unicode.conf" -d "$A/share/anthy-unicode/"
+# anthy's server, from before Mozc took its place.
+if supervised anthy; then kill "$(cat "$SOCK/anthy.pid")"; rm -f "$SOCK/anthy.pid"; fi
+
+M=$N/bin/nbime-mozc
+[ -x "$M" ] && start mozc "$M" -m "$N/engines/mozc/mozc_server"
+
+AZ=$N/bin/nbime-azookey
+[ -x "$AZ" ] || exit 0
 
 setting() { defaults read org.nextbsd.NBInputMethod "$1" 2>/dev/null | sed 's/.* //'; }
 MODEL=${NBIME_ZENZ:-$(setting ZenzaiModel)}
@@ -73,4 +74,4 @@ off)	;;
 	NO|0) Z="$Z --zenzai-off" ;;
 	esac ;;
 esac
-start azookey "$(bin nbime-azookey "$SRC/server-azookey/.build/out/Products/Release-freebsd-x86_64/nbime-azookey")" $Z
+start azookey "$AZ" $Z

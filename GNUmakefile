@@ -1,6 +1,6 @@
 # The GNUstep parts of the input method: the input method in apps
 # (NBInputMethod.bundle), its Dock extra and its settings app. The
-# conversion engines are built and packaged separately (server-anthy,
+# conversion engines are built and packaged separately (server-mozc,
 # server-azookey, pkg); without them these parts stay out of the way.
 #
 #   gmake && gmake install                       ~/Library, ~/Applications

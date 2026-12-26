@@ -8,8 +8,9 @@
 `gmake` and `gmake install` at the top build the GNUstep parts: the input
 method (`frontend`), its Dock extra and its settings app. With
 `GNUSTEP_INSTALLATION_DOMAIN=SYSTEM` they go to `/System`, which is how
-nextbsd-desktop builds them. The conversion engines are a package of their
-own (`pkg/make-engines-pkg.sh`), in `/usr/local/lib/nbime`.
+nextbsd-desktop builds them. The conversion engines are packages of their
+own (`pkg/make-engines-pkg.sh`), in `/usr/local/lib/nbime`: nbime-mozc, the
+standard one, and nbime-azookey, which can be added.
 
 Without the engines, the input method changes nothing in any app and the
 Dock shows no extra. It never runs in root's processes (the login window),
@@ -23,7 +24,7 @@ an engine or learned.
 - **NBInputMethod.bundle**：GNUstep のアプリ（TextEdit、Workspace など）で日本語を入力します。アプリにもライブラリにも手を入れずに、GSAppKitUserBundles で読み込まれます。
 - **JapaneseInput.dockextra**：Dock の入力のタイルです。前面のアプリの入力モード（あ／A）を表示します。クリックするとパネル、右クリックするとメニューが出て、モードと変換エンジンを切り替えます。
 - **JapaneseInput.app**：設定のアプリです（変換、入力、辞書と学習）。
-- **変換サーバ**：nbime-anthy（anthy-unicode。軽い）と nbime-azookey（[azooKey](https://github.com/azooKey/AzooKeyKanaKanjiConverter) と Zenzai。賢い）。どちらも別のプロセスで動きます。
+- **変換サーバ**：nbime-mozc（[Mozc](https://github.com/google/mozc)。標準。速くて軽い）と nbime-azookey（[azooKey](https://github.com/azooKey/AzooKeyKanaKanjiConverter) と Zenzai。賢い。なくてもかまいません）。どちらも別のプロセスで動きます。
 - **Browser.app と Terminal.app**：NextBSD の WebKit（GNUstep の層）と Terminal に、入力メソッドを受け取る変更を加えたものです（`webkit-gnustep/`、`terminal/`）。変更はパッチの形で置いてあり、NextBSD に提案する予定です（[nextbsd/nextbsd#903](https://github.com/nextbsd/nextbsd/issues/903)）。
 
 ### キー
@@ -45,8 +46,9 @@ an engine or learned.
 NextBSD で、デスクトップのユーザとして実行します。
 
 ```sh
-make -C server-anthy                 # anthy-unicode（FreeBSD 15 の ja-anthy-unicode）が必要
-server-azookey/build.sh              # Swift 6 と azooKey の llama.cpp が必要（下を参照）
+make -C server-mozc
+server-mozc/get-mozc.sh              # FreeBSD の ja-mozc-server から Mozc のサーバを取り出す
+server-azookey/build.sh              # azooKey も使うとき。Swift 6 と azooKey の llama.cpp が必要（下を参照）
 ./install.sh
 ```
 
@@ -91,7 +93,7 @@ in Browser.app and Terminal.app take it with the patches in
    │  CONVERT <left context> <kana>
    ▼
  engine servers, one process each (/tmp/nbime-<uid>/<engine>.sock)
-   nbime-anthy     C, anthy-unicode                            light, ~ms
+   nbime-mozc      C, drives a mozc_server of its own          ~5 ms, ~30 MB
    nbime-azookey   Swift, AzooKeyKanaKanjiConverter + Zenzai   ~50 ms, ~150 MB
 
  state ──► NSDistributedNotificationCenter "org.nextbsd.NBInputMethod.state"
@@ -147,8 +149,9 @@ can be changed (ToggleKey: Ctrl+Space, Ctrl+Shift+Space, Alt+\` or none).
 On NextBSD, as the desktop user:
 
 ```sh
-make -C server-anthy          # needs ja-anthy-unicode (FreeBSD 15 package)
-server-azookey/build.sh       # see "The azooKey server" below
+make -C server-mozc
+server-mozc/get-mozc.sh       # mozc_server, from FreeBSD's ja-mozc-server
+server-azookey/build.sh       # only for azooKey too; see "The azooKey server" below
 ./install.sh
 ```
 
@@ -226,7 +229,7 @@ also live in /Local/Library/NBIME for every user. NBIMEProgramDir() picks
 ### Settings
 
 All in the defaults domain `org.nextbsd.NBInputMethod`, shared by every
-app (shared/NBIMEShared.h lists them): Engine (azookey | anthy), Zenzai,
+app (shared/NBIMEShared.h lists them): Engine (mozc | azookey), Zenzai,
 ZenzaiModel (small | xsmall), Punctuation, FullWidthSpace,
 StartInJapanese, CommandTap, Learning, ToggleKey, ExcludedApps. A change
 posts `org.nextbsd.NBInputMethod.settingsChanged`; apps apply it at once.
@@ -258,6 +261,19 @@ terminal/test/obj/termimetest ~/Library/Bundles/NBInputMethod.bundle
 FreeBSD's timeout(1) kills all its descendants when it ends, servers
 included: don't run the tests under it with the servers stopped.
 
+### The Mozc server
+
+nbime-mozc (server-mozc/) starts a mozc_server for itself, with its files
+in ~/Library/NBIME/mozc, and turns each request into the keys of a Mozc
+session: the reading, Space, and Shift with the arrows for the segments'
+lengths. Mozc keeps no history: learning is the IME's (above).
+get-mozc.sh takes mozc_server from FreeBSD's ja-mozc-server package
+(amd64 and arm64), checked by its SHA-256; it runs on NextBSD as it is.
+
+Engine is mozc unless azookey is chosen. An engine that isn't installed
+gives way to the one that is, and anthy, the engine before Mozc, counts as
+mozc.
+
 ### The azooKey server
 
 server-azookey/build.sh builds nbime-azookey with FreeBSD's swift6
@@ -274,7 +290,7 @@ linked llama back end on FreeBSD (`os(FreeBSD)`), and a clang VFS overlay
 ### The package
 
 pkg/make-input-pkg.sh OUTDIR builds NextBSD-ja-input, which installs all
-of this for every user: the servers with the Swift runtime, anthy and the
+of this for every user: the servers with the Swift runtime, Mozc and the
 Zenzai models in /Local/Library/NBIME, the bundle, the Dock extra, the
 app and libWebKit.so under /Local, and
 /System/Library/Preferences/GlobalDefaults/NBInputMethod.plist, which
@@ -295,5 +311,5 @@ This is not an official NextBSD project.
 
 MIT (LICENSE), except the patches in `terminal/` and `webkit-gnustep/`,
 which are under the licenses of the projects they change (apps-terminal:
-GPL; WebKit). The engines are their own projects: anthy-unicode (LGPL),
-AzooKeyKanaKanjiConverter (MIT), the zenz models (CC BY-SA 4.0).
+GPL; WebKit). The engines are their own projects: Mozc (BSD 3-Clause;
+its dictionary under NAIST's license), AzooKeyKanaKanjiConverter (MIT), the zenz models (CC BY-SA 4.0).

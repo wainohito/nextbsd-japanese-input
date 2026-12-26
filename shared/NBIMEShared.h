@@ -4,7 +4,9 @@
 #import <Foundation/Foundation.h>
 
 /* The settings: the defaults domain org.nextbsd.NBInputMethod.
-     Engine           NSString  azookey | anthy            (anthy)
+     Engine           NSString  mozc | azookey              (mozc)
+                                (NBIMESettings gives one that is
+                                installed; anthy, before, is mozc)
      Zenzai           BOOL      Zenzai on in azooKey        (YES)
      ZenzaiModel      NSString  small | xsmall              (small)
      Punctuation      NSInteger NBIMEPunctuation...         (0: 、。)
@@ -75,6 +77,8 @@ NSString *NBIMEProgramDir(void);
 /* NO when none of them has it. The desktop ships without the engines; then
    the IME leaves every app alone and the Dock shows no extra. */
 BOOL NBIMEEnginesInstalled(void);
+/* One engine (mozc, azookey) is there: each is a package of its own. */
+BOOL NBIMEEngineInstalled(NSString *engine);
 
 /* Runs NBIMEProgramDir()/bin/nbime-start.sh [arg] (nil: start what isn't
    running; "restart"). NO when it isn't installed. */
