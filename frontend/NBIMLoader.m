@@ -3,7 +3,8 @@
    creates an instance of its principal class; this one makes
    +[NSInputManager currentInputManager] return NBInputManager, except in
    the apps in the ExcludedApps setting (the bundle is listed in the
-   global domain, so every app loads it). */
+   global domain, so every app loads it). Without the engines installed it
+   changes nothing. */
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #import "NBInputManager.h"
@@ -110,7 +111,7 @@ take_mode_keys(void)
   if ((self = [super init]) != nil)
     {
       static BOOL done;
-      if (!done && NBIMEExcludedHere())
+      if (!done && (!NBIMEEnginesInstalled() || NBIMEExcludedHere()))
 	done = YES;
       if (!done)
 	{

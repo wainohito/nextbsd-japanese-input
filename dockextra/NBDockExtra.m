@@ -132,7 +132,7 @@
 
 - (BOOL) isAvailable
 {
-  return YES;
+  return NBIMEEnginesInstalled();
 }
 
 - (NSString *) _glyph
@@ -187,13 +187,13 @@ plate_rect(NSRect cell)
 
 - (NSString *) _modeTitle
 {
-  return !_haveClient ? @"このアプリでは使えません"
-       : _enabled ? @"ひらがな" : @"直接入力";
+  return !_haveClient ? NBIMEString(@"not in this app")
+       : _enabled ? NBIMEString(@"Hiragana") : NBIMEString(@"Direct input");
 }
 
 - (NSString *) toolTip
 {
-  return [NSString stringWithFormat: @"日本語入力: %@ (%@)",
+  return [NSString stringWithFormat: NBIMEString(@"Japanese Input: %@ (%@)"),
 		   [self _modeTitle], [self _engineTitle]];
 }
 
@@ -235,7 +235,7 @@ label(NSRect frame, NSString *text, NSFont *font)
 {
   if (![_host respondsToSelector: @selector(dockExtraSettingsItemWithTitle:applications:)])
     return nil;
-  return [_host dockExtraSettingsItemWithTitle: @"日本語入力の設定…"
+  return [_host dockExtraSettingsItemWithTitle: NBIMEString(@"Open Japanese Input Settings...")
 				  applications: [NSArray arrayWithObject: @"JapaneseInput"]];
 }
 
@@ -245,8 +245,8 @@ japanese_title(NSString *sep)
 {
   NSString *key = NBIMECurrentToggleKeyName();
   if ([NBIMESetting(@"ToggleKey") isEqual: @"none"])
-    return @"ひらがな";
-  return [NSString stringWithFormat: @"ひらがな%@", [NSString stringWithFormat: sep, key]];
+    return NBIMEString(@"Hiragana");
+  return [NSString stringWithFormat: NBIMEString(@"Hiragana%@"), [NSString stringWithFormat: sep, key]];
 }
 
 - (void) _makePanel
@@ -255,34 +255,34 @@ japanese_title(NSString *sep)
   NBFlippedView *v = [[NBFlippedView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)];
   CGFloat w = PXContentWidth, x = PXMargin, y = PXTopMargin;
 
-  _modeLabel = label(NSMakeRect(x, y, w, PXRowHeight), @"入力モード", nil);
+  _modeLabel = label(NSMakeRect(x, y, w, PXRowHeight), NBIMEString(@"Mode"), nil);
   [v addSubview: _modeLabel];
   y += PXRowHeight + PXLabelGap;
   _japanese = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSRadioButton
 		      title: japanese_title(@"   %@") action: @selector(chooseJapanese:) in: v];
   y += PXCheckLine;
   _direct = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSRadioButton
-		    title: @"直接入力" action: @selector(chooseDirect:) in: v];
+		    title: NBIMEString(@"Direct input") action: @selector(chooseDirect:) in: v];
   y += PXCheckHeight + PXStackGap;
 
-  [v addSubview: label(NSMakeRect(x, y, w, PXRowHeight), @"変換エンジン", nil)];
+  [v addSubview: label(NSMakeRect(x, y, w, PXRowHeight), NBIMEString(@"Conversion Engine"), nil)];
   y += PXRowHeight + PXLabelGap;
   _azookey = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSRadioButton
-		     title: @"azooKey（賢さ優先）" action: @selector(chooseEngine:) in: v];
+		     title: NBIMEString(@"azooKey (smarter)") action: @selector(chooseEngine:) in: v];
   y += PXCheckLine;
   _zenzai = [self _button: NSMakeRect(x + PXIndent, y, w - PXIndent, PXCheckHeight)
-		     type: NSSwitchButton title: @"Zenzai（AI で文脈を考慮）"
+		     type: NSSwitchButton title: NBIMEString(@"Zenzai (uses context)")
 		   action: @selector(toggleZenzai:) in: v];
   y += PXCheckLine;
   _anthy = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSRadioButton
-		   title: @"anthy（軽さ優先）" action: @selector(chooseEngine:) in: v];
+		   title: NBIMEString(@"anthy (lighter)") action: @selector(chooseEngine:) in: v];
   y += PXCheckHeight + PXStackGap;
 
   _serverLabel = label(NSMakeRect(x, y + 3, w - PXButtonWidth - 8, PXRowHeight - 4),
-		       @"変換サーバ", small);
+		       NBIMEString(@"Servers"), small);
   [v addSubview: _serverLabel];
   _restart = [self _button: NSMakeRect(x + w - PXButtonWidth, y, PXButtonWidth, PXRowHeight)
-		      type: NSMomentaryPushInButton title: @"再起動"
+		      type: NSMomentaryPushInButton title: NBIMEString(@"Restart")
 		    action: @selector(restartServers:) in: v];
   y += PXRowHeight;
 
@@ -290,7 +290,7 @@ japanese_title(NSString *sep)
     {
       y += PXStackGap;
       _settings = [self _button: NSMakeRect(x, y, w, PXRowHeight)
-			   type: NSMomentaryPushInButton title: @"日本語入力の設定…"
+			   type: NSMomentaryPushInButton title: NBIMEString(@"Open Japanese Input Settings...")
 			 action: @selector(openSettings:) in: v];
       y += PXRowHeight;
     }
@@ -303,7 +303,7 @@ japanese_title(NSString *sep)
 						 | NSUtilityWindowMask
 					backing: NSBackingStoreBuffered
 					  defer: NO];
-  [_panel setTitle: @"日本語入力"];
+  [_panel setTitle: NBIMEString(@"Japanese Input")];
   [_panel setReleasedWhenClosed: NO];
   [_panel setHidesOnDeactivate: YES];
   [_panel setFloatingPanel: YES];
@@ -321,8 +321,8 @@ japanese_title(NSString *sep)
   BOOL anthyUp = NBIMEEngineRequest(@"anthy", @"PING") != nil;
 
   [_modeLabel setStringValue: _haveClient
-	      ? [NSString stringWithFormat: @"入力モード（%@）", _app]
-	      : @"入力モード（このアプリでは使えません）"];
+	      ? [NSString stringWithFormat: NBIMEString(@"Mode (%@)"), _app]
+	      : NBIMEString(@"Mode (not in this app)")];
   [_japanese setEnabled: _haveClient];
   [_direct setEnabled: _haveClient];
   [_japanese setState: (_haveClient && _enabled) ? NSOnState : NSOffState];
@@ -334,8 +334,8 @@ japanese_title(NSString *sep)
   [_zenzai setState: [zenzai isEqualToString: @"on"] ? NSOnState : NSOffState];
 
   BOOL up = azookey ? zenzai != nil : anthyUp;
-  [_serverLabel setStringValue: up ? @"変換サーバ: 動作中" : @"変換サーバ: 停止中"];
-  [_restart setTitle: (zenzai != nil && anthyUp) ? @"再起動" : @"起動"];
+  [_serverLabel setStringValue: up ? NBIMEString(@"Servers: running") : NBIMEString(@"Servers: stopped")];
+  [_restart setTitle: (zenzai != nil && anthyUp) ? NBIMEString(@"Restart") : NBIMEString(@"Start")];
 }
 
 - (void) _showPanel
@@ -400,7 +400,7 @@ check_image(void)
       return nil;
     }
 
-  NSMenu *menu = [[NSMenu alloc] initWithTitle: @"日本語入力"];
+  NSMenu *menu = [[NSMenu alloc] initWithTitle: NBIMEString(@"Japanese Input")];
   [menu setAutoenablesItems: NO];
   NSMenuItem *item;
 
@@ -408,35 +408,35 @@ check_image(void)
   item = [self _add: menu title: japanese_title(@"  (%@)")
 	     action: _haveClient ? @selector(chooseJapanese:) : NULL];
   [item setState: (_haveClient && _enabled) ? NSOnState : NSOffState];
-  item = [self _add: menu title: @"直接入力"
+  item = [self _add: menu title: NBIMEString(@"Direct input")
 	     action: _haveClient ? @selector(chooseDirect:) : NULL];
   [item setState: (_haveClient && !_enabled) ? NSOnState : NSOffState];
   if (!_haveClient)
-    [self _add: menu title: @"(このアプリでは日本語入力を使えません)" action: NULL];
+    [self _add: menu title: NBIMEString(@"(No Japanese input in this app)") action: NULL];
 
   /* Engine. */
   [menu addItem: [NSMenuItem separatorItem]];
   NSString *engine = [self _engine];
   BOOL anthy = NBIMEEngineRequest(@"anthy", @"PING") != nil;
   NSString *zenzai = NBIMEZenzaiState();
-  item = [self _add: menu title: zenzai ? @"azooKey (賢さ優先)" : @"azooKey (賢さ優先) — 停止中"
+  item = [self _add: menu title: zenzai ? NBIMEString(@"azooKey (smarter)") : NBIMEString(@"azooKey (smarter) - stopped")
 	     action: @selector(chooseEngine:)];
   [item setRepresentedObject: @"azookey"];
   [item setState: [engine isEqualToString: @"azookey"] ? NSOnState : NSOffState];
-  item = [self _add: menu title: anthy ? @"anthy (軽さ優先)" : @"anthy (軽さ優先) — 停止中"
+  item = [self _add: menu title: anthy ? NBIMEString(@"anthy (lighter)") : NBIMEString(@"anthy (lighter) - stopped")
 	     action: @selector(chooseEngine:)];
   [item setRepresentedObject: @"anthy"];
   [item setState: [engine isEqualToString: @"anthy"] ? NSOnState : NSOffState];
 
   /* Zenzai: azooKey's neural re-ranking, when a model is loaded. */
   BOOL hasModel = zenzai != nil && ![zenzai isEqualToString: @"none"];
-  item = [self _add: menu title: @"Zenzai (AI で文脈を考慮)"
+  item = [self _add: menu title: NBIMEString(@"Zenzai (uses context)")
 	     action: hasModel && [engine isEqualToString: @"azookey"]
 			? @selector(toggleZenzai:) : NULL];
   [item setState: [zenzai isEqualToString: @"on"] ? NSOnState : NSOffState];
 
   [menu addItem: [NSMenuItem separatorItem]];
-  [self _add: menu title: (anthy && zenzai) ? @"変換サーバを再起動" : @"変換サーバを起動"
+  [self _add: menu title: (anthy && zenzai) ? NBIMEString(@"Restart Servers") : NBIMEString(@"Start Servers")
       action: @selector(restartServers:)];
 
   item = [self _settingsItem];
@@ -496,7 +496,7 @@ check_image(void)
 - (void) restartServers: (id)sender
 {
   NBIMERunStartScript(@"restart");
-  [_serverLabel setStringValue: @"変換サーバ: 起動中…"];
+  [_serverLabel setStringValue: NBIMEString(@"Servers: starting...")];
   [self performSelector: @selector(_updatePanel) withObject: nil afterDelay: 3.0];
 }
 

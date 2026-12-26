@@ -2,6 +2,20 @@
 
 [日本語](#日本語) · [English](#english)
 
+
+## As part of the desktop
+
+`gmake` and `gmake install` at the top build the GNUstep parts: the input
+method (`frontend`), its Dock extra and its settings app. With
+`GNUSTEP_INSTALLATION_DOMAIN=SYSTEM` they go to `/System`, which is how
+nextbsd-desktop builds them. The conversion engines are a package of their
+own (`pkg/make-engines-pkg.sh`), in `/usr/local/lib/nbime`.
+
+Without the engines, the input method changes nothing in any app and the
+Dock shows no extra. It never runs in root's processes (the login window),
+and never in a password field: what is typed there isn't composed, sent to
+an engine or learned.
+
 ## 日本語
 
 [NextBSD](https://github.com/nextbsd) のデスクトップ（WindowServer と GNUstep）のための日本語入力プログラムです。

@@ -21,11 +21,17 @@
                                 every app (NBIMEDefaultExcludedApps) */
 extern NSString * const NBIMEDomain;
 
+/* The text on screen, from this bundle's Localizable.strings (the extra
+   runs inside the Dock, so not the main bundle's). Shared.m names the
+   bundle with NBIME_BUNDLE. */
+NSString *NBIMEString(NSString *key);
+
 /* Apps the IME stays out of by default: the Dock (its own extra shows the
    state of the app in front, which the Dock is not), the desktop, and
    Terminal (its view reads keys itself, past the input manager). */
 NSArray *NBIMEDefaultExcludedApps(void);
-/* YES when this process is one of ExcludedApps. */
+/* YES when this process is one of ExcludedApps, or runs as root (the
+   login window). */
 BOOL NBIMEExcludedHere(void);
 
 /* Distributed notifications. */
@@ -61,11 +67,14 @@ NSString *NBIMEEngineRequest(NSString *engine, NSString *line);
 /* "on", "off", "none" (no model loaded) or nil (no server). */
 NSString *NBIMEZenzaiState(void);
 
-/* Where the servers, dictionaries and models are: ~/Library/NBIME when
-   install.sh put them there (bin/nbime-start.sh), else
-   /Local/Library/NBIME (the NextBSD-ja-input package). The user's own
+/* Where the servers, dictionaries and models are, the first of these that
+   has bin/nbime-start.sh: ~/Library/NBIME (install.sh),
+   /Local/Library/NBIME, /usr/local/lib/nbime (a package). The user's own
    files (learning, user dictionary) are always in ~/Library/NBIME. */
 NSString *NBIMEProgramDir(void);
+/* NO when none of them has it. The desktop ships without the engines; then
+   the IME leaves every app alone and the Dock shows no extra. */
+BOOL NBIMEEnginesInstalled(void);
 
 /* Runs NBIMEProgramDir()/bin/nbime-start.sh [arg] (nil: start what isn't
    running; "restart"). NO when it isn't installed. */

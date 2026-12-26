@@ -787,6 +787,15 @@ is_toggle_key(NSString *key, unichar c, BOOL ctrl, BOOL shift, BOOL alt, BOOL cm
   return ctrl && !shift && !alt && c == ' ';
 }
 
+/* A password field's editor (libs-gui, NSSecureTextField.m). Nothing typed
+   there may be shown, sent to an engine or learned. */
+static BOOL
+is_password_client(id client)
+{
+  Class secure = NSClassFromString(@"NSSecureTextView");
+  return secure != Nil && [client isKindOfClass: secure];
+}
+
 /* YES when the key was used. */
 - (BOOL) _handleKey: (NSEvent *)e client: (id)client
 {
@@ -821,7 +830,7 @@ is_toggle_key(NSString *key, unichar c, BOOL ctrl, BOOL shift, BOOL alt, BOOL cm
   if (_state != NBIdle && client != _target)
     [self _commitAll];
 
-  if (!_enabled)
+  if (!_enabled || is_password_client(client))
     return NO;
 
   if (_state != NBIdle && !cmd && !alt)

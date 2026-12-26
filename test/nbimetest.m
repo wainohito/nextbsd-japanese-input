@@ -359,6 +359,25 @@ main(int argc, char **argv)
 	printf("     (first %s, second %s)\n", [first UTF8String], [second UTF8String]);
       }
 
+      printf("-- password field\n");
+      {
+	NSSecureTextField *field = [[NSSecureTextField alloc]
+				     initWithFrame: NSMakeRect(10, 40, 200, 22)];
+	[field setStringValue: @""];
+	[tv addSubview: field];
+	[[field cell] setControlView: field];
+	[w makeFirstResponder: field];
+	NSTextView *saved = tv;
+	tv = (NSTextView *)[w firstResponder];
+	check(@"password editor", NSStringFromClass([tv class]), @"NSSecureTextView");
+	type(@"nihongo"); special(' ');
+	check(@"password typed as is, Japanese on", [[tv string] copy], @"nihongo ");
+	check(@"nothing marked in it", [tv hasMarkedText] ? @"YES" : @"NO", @"NO");
+	[w makeFirstResponder: saved];
+	tv = saved;
+	[field removeFromSuperview];
+      }
+
       printf("-- text field (field editor)\n");
       {
 	NSTextField *field = [[NSTextField alloc] initWithFrame: NSMakeRect(10, 10, 200, 22)];

@@ -15,6 +15,16 @@ NSString * const NBIMEDockExtraIdentifier = @"org.nextbsd.dockextra.nbime";
 NSString * const NBIMEDockSetExtraHidden = @"org.nextbsd.Dock.SetExtraHidden";
 NSString * const NBIMEDockExtrasChanged = @"org.nextbsd.Dock.ExtrasChanged";
 
+#ifndef NBIME_BUNDLE
+#define NBIME_BUNDLE [NSBundle mainBundle]
+#endif
+
+NSString *
+NBIMEString(NSString *key)
+{
+  return [NBIME_BUNDLE localizedStringForKey: key value: @"" table: nil];
+}
+
 NSString *
 NBIMEPunctuationComma(NSInteger style)
 {
@@ -77,6 +87,9 @@ NBIMEDefaultExcludedApps(void)
 BOOL
 NBIMEExcludedHere(void)
 {
+  /* Not in root's processes, the login window among them. */
+  if (geteuid() == 0)
+    return YES;
   id list = NBIMESetting(@"ExcludedApps");
   NSString *me = [[NSProcessInfo processInfo] processName];
   if ([list isKindOfClass: [NSArray class]] && [list containsObject: me])
@@ -159,14 +172,31 @@ NBIMEZenzaiState(void)
   return eq.location == NSNotFound ? nil : [r substringFromIndex: NSMaxRange(eq)];
 }
 
+/* The first folder with the engines in it, or nil. */
+static NSString *
+engines_dir(void)
+{
+  NSArray *dirs = [NSArray arrayWithObjects:
+    [NSHomeDirectory() stringByAppendingPathComponent: @"Library/NBIME"],
+    @"/Local/Library/NBIME", @"/usr/local/lib/nbime", nil];
+  for (NSString *dir in dirs)
+    if ([[NSFileManager defaultManager] isExecutableFileAtPath:
+	   [dir stringByAppendingPathComponent: @"bin/nbime-start.sh"]])
+      return dir;
+  return nil;
+}
+
 NSString *
 NBIMEProgramDir(void)
 {
-  NSString *home = [NSHomeDirectory() stringByAppendingPathComponent: @"Library/NBIME"];
-  if ([[NSFileManager defaultManager] isExecutableFileAtPath:
-	 [home stringByAppendingPathComponent: @"bin/nbime-start.sh"]])
-    return home;
-  return @"/Local/Library/NBIME";
+  NSString *dir = engines_dir();
+  return dir != nil ? dir : @"/usr/local/lib/nbime";
+}
+
+BOOL
+NBIMEEnginesInstalled(void)
+{
+  return engines_dir() != nil;
 }
 
 BOOL
@@ -307,7 +337,7 @@ NBIMEToggleKeyName(NSString *key)
   if ([key isEqual: @"alt-grave"])
     return @"Alt+`";
   if ([key isEqual: @"none"])
-    return @"なし";
+    return NBIMEString(@"none");
   return @"Ctrl+Space";
 }
 

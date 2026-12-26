@@ -1,8 +1,11 @@
+# ~/Library unless GNUSTEP_INSTALLATION_DOMAIN says otherwise (nextbsd-desktop
+# builds it for SYSTEM).
+GNUSTEP_INSTALLATION_DOMAIN ?= USER
 include $(GNUSTEP_MAKEFILES)/common.make
 
 BUNDLE_NAME = NBInputMethod
 BUNDLE_EXTENSION = .bundle
-BUNDLE_INSTALL_DIR = $(GNUSTEP_USER_LIBRARY)/Bundles
+BUNDLE_INSTALL_DIR = $(GNUSTEP_LIBRARY)/Bundles
 
 NBInputMethod_OBJC_FILES = \
 	NBIMLoader.m \
