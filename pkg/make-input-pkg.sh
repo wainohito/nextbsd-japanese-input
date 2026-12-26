@@ -36,7 +36,7 @@ SV=/System/Library/CoreServices/SystemVersion.plist
 key() { sed -n "/<key>$1<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}" "$SV"; }
 ver=$(key ProductVersion); build=$(key ProductBuildVersion)
 name=NextBSD-ja-input
-pver="$ver.$build.$(date +%Y%m%d)"
+pver="$ver.$build.$(date +%Y%m%d)${REV:+_$REV}"	# REV=1: again on the same day
 top=/tmp/nbjai-stage
 share=/usr/local/share/nextbsd-ja-input
 rm -rf "$top"; stage=$top$share/root; mkdir -p "$stage"
@@ -124,8 +124,8 @@ version: "$pver"
 origin: "nextbsd/ja-input"
 comment: "Japanese input for NextBSD $ver ($build): Mozc, and azooKey with Zenzai"
 desc: <<EOD
-Japanese input for every app on the NextBSD desktop: Mozc, or azooKey (with the
-Zenzai neural model), chosen in Japanese Input (in
+Japanese input for every app on the NextBSD desktop: Mozc (the standard
+engine) or azooKey with the Zenzai neural model, chosen in Japanese Input (in
 /Local/Applications) or from the Dock's Japanese Input item. Includes
 $inweb (with NextBSD-ja's Terminal).
 
