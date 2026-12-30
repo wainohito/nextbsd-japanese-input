@@ -159,7 +159,8 @@ server-azookey/build.sh       # only for azooKey too; see "The azooKey server" b
 
 | What | Where |
 |---|---|
-| servers, nbime-start.sh | ~/Library/NBIME/bin |
+| nbime-start.sh, nbime-engine.sh | ~/Library/NBIME/bin |
+| the engines | ~/Library/NBIME/engines |
 | NBInputMethod.bundle | ~/Library/Bundles |
 | JapaneseInput.dockextra | ~/Library/DockExtras |
 | JapaneseInput.app, Terminal.app | ~/Applications |
@@ -248,6 +249,10 @@ new server, waits until it answers, moves the setting and the apps over,
 and then stops the other; when it doesn't answer, everything stays as it
 was. test/switchtest goes through them all.
 
+Engines can also be added, updated and removed in the settings, for one
+user and without an administrator, from a signed list (nbime-engine.sh,
+settings/JICatalog.m; ENGINES.md). No list is published yet.
+
 The server runs under daemon(8), which starts it again 2 s after it
 exits (logs: ~/Library/Logs/NBIME-*.log, pid files in /tmp/nbime-UID).
 nbime-start.sh is run by the Dock extra when the Dock starts (so at
@@ -300,6 +305,7 @@ gmake -C test
 test/obj/nbimetest ~/Library/Bundles/NBInputMethod.bundle     # NSTextView
 test/obj/turnontest                                            # on and off for this user
 test/obj/switchtest                                            # from engine to engine
+test/obj/catalogtest shunti                                    # adds it and removes it; needs a catalog
 test/obj/enginestest ~/Library/DockExtras/JapaneseInput.dockextra yes  # or no, when it's off
 test/obj/docktest ~/Library/DockExtras/JapaneseInput.dockextra # stand-in Dock
 test/obj/webimetest ~/Library/Bundles/NBInputMethod.bundle    # WebView

@@ -42,41 +42,47 @@ share=/usr/local/share/nextbsd-ja-input
 rm -rf "$top"; stage=$top$share/root; mkdir -p "$stage"
 N=$stage/Local/Library/NBIME
 if [ -n "$REUSE" ]; then
-	[ -x "$REUSE/Local/Library/NBIME/bin/nbime-azookey" ] || { echo "no servers in $REUSE" >&2; exit 1; }
+	[ -x "$REUSE/Local/Library/NBIME/bin/nbime-azookey" ] || [ -x "$REUSE/Local/Library/NBIME/engines/azookey/nbime-azookey" ] || { echo "no servers in $REUSE" >&2; exit 1; }
 	mkdir -p "$stage/Local/Library"
 	cp -Rp "$REUSE/Local/Library/NBIME" "$N"
 	# anthy was in packages before Mozc took its place.
 	rm -rf "$N/bin/nbime-anthy" "$N/engines/anthy" "$N"/lib/libanthy*
+	# And bin and lib had azooKey's things before an engine was one folder.
+	for f in "$N"/bin/nbime-azookey "$N"/bin/*.bundle "$N"/lib; do
+		[ ! -e "$f" ] || mv "$f" "$N/engines/azookey/"
+	done
 	echo "azooKey: from $REUSE"
 else
-mkdir -p "$N/bin" "$N/lib" "$N/engines/azookey/models" "$N/LICENSES"
+A=$N/engines/azookey
+mkdir -p "$N/bin" "$A/lib" "$A/models" "$N/LICENSES"
 
 # Servers and azooKey's resource bundles (it finds them beside itself).
 P=$SRC/server-azookey/.build/out/Products/Release-freebsd-x86_64
-install -m 755 "$P/nbime-azookey" "$N/bin/"
-cp -R "$P"/*.bundle "$N/bin/"
+install -m 755 "$P/nbime-azookey" "$A/"
+cp -R "$P"/*.bundle "$A/"
 
 # The libraries they need from outside the base system: Swift's runtime
-# found by nbime-start.sh's LD_LIBRARY_PATH.
-for l in $(ldd "$N/bin/nbime-azookey" | awk '$3 ~ /^\// {print $3}' | sort -u); do
+# found by its start's LD_LIBRARY_PATH.
+for l in $(ldd "$A/nbime-azookey" | awk '$3 ~ /^\// {print $3}' | sort -u); do
 	pkg which -q "$l" >/dev/null 2>&1 && continue	# NextBSD's own
 	case $l in /lib/*|/usr/lib/*) continue ;; esac
-	cp -L "$l" "$N/lib/$(basename "$l")"
+	cp -L "$l" "$A/lib/$(basename "$l")"
 	echo "lib: $(basename "$l")"
 done
 # The sonames the binaries ask for, if a file is named otherwise.
-for f in "$N"/lib/*; do
+for f in "$A"/lib/*; do
 	so=$(readelf -d "$f" | sed -n 's/.*SONAME.*\[\(.*\)\]/\1/p')
-	[ -n "$so" ] && [ ! -e "$N/lib/$so" ] && ln -s "$(basename "$f")" "$N/lib/$so"
+	[ -n "$so" ] && [ ! -e "$A/lib/$so" ] && ln -s "$(basename "$f")" "$A/lib/$so"
 done
 
 cp -p "$H"/engines/azookey/models/v3.2-*.gguf "$N/engines/azookey/models/"
 fi
 
 # Mozc (server-mozc built, and server-mozc/get-mozc.sh run).
-install -m 755 "$SRC/server-mozc/nbime-mozc" "$SRC/nbime-start.sh" "$N/bin/"
-rm -rf "$N/engines/mozc"
+install -m 755 "$SRC/nbime-start.sh" "$SRC/nbime-engine.sh" "$N/bin/"
+rm -rf "$N/bin/nbime-mozc" "$N/engines/mozc"
 cp -R "$SRC/server-mozc/mozc" "$N/engines/mozc"
+install -m 755 "$SRC/server-mozc/nbime-mozc" "$N/engines/mozc/"
 for e in mozc azookey; do
 	install -m 644 "$SRC/server-$e/engine.plist" "$N/engines/$e/"
 	install -m 755 "$SRC/server-$e/start" "$N/engines/$e/"

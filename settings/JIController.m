@@ -7,6 +7,7 @@
    are told; the engine and its own options also act on its server. */
 #import "JIController.h"
 #import "NBIMEShared.h"
+#import "JICatalog.h"
 
 /* Layout, in points: AppearanceMetrics.h (nextbsd/nextbsd#871). */
 #define JIMargin 24.0		/* METRICS_CONTENT_SIDE_MARGIN */
@@ -26,7 +27,9 @@
 #define JIIndent 20.0		/* an option or note under a switch */
 
 #define JIEngineNameWidth 110.0
-#define JIMemoryWidth 80.0
+#define JIMemoryWidth 70.0
+#define JIRowButtonWidth 64.0
+#define JIRow 26.0		/* a line with a button at its end */
 
 @interface JIFlippedView : NSView
 @end
@@ -97,6 +100,8 @@ JIGroupInnerWidth(void)
   NSArray *_engines;		/* the engine rows, by tag */
   NSArray *_options;		/* the chosen engine's, by tag */
   NSString *_changingTo;	/* its server is starting */
+  JICatalog *_catalog;		/* engines to add */
+  NSArray *_offers;		/* those rows, by tag */
   NSPanel *_keysPanel;
   NSTimer *_timer;
   /* The user dictionary window. */
@@ -139,6 +144,7 @@ JIGroupInnerWidth(void)
   _timer = [NSTimer scheduledTimerWithTimeInterval: 2.0 target: self
 					  selector: @selector(_reload)
 					  userInfo: nil repeats: YES];
+  _catalog = [[JICatalog alloc] initWithTarget: self action: @selector(_catalogChanged:)];
   [self _reload];
   [_window makeKeyAndOrderFront: self];
 
@@ -147,6 +153,13 @@ JIGroupInnerWidth(void)
   NSString *snap = [[NSUserDefaults standardUserDefaults] stringForKey: @"JISnapshot"];
   if (snap != nil)
     {
+      /* With -JICatalog YES, after looking for engines to add. */
+      if ([[NSUserDefaults standardUserDefaults] boolForKey: @"JICatalog"])
+	{
+	  [_catalog find];
+	  while ([_catalog isBusy])
+	    [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.1]];
+	}
       NSView *v = [_window contentView];
       NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect: [v bounds]];
       [v cacheDisplayInRect: [v bounds] toBitmapImageRep: rep];
@@ -382,40 +395,98 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
   return v;
 }
 
-/* A row for each engine, then what the chosen one can be set to, and its
-   server. Everything about an engine comes from its engine.plist. */
+- (void) _engineRow: (NSString *)name info: (NSDictionary *)info size: (NSString *)size
+		at: (CGFloat)y width: (CGFloat)width in: (NSView *)v
+{
+  CGFloat x = JIIndent + JIEngineNameWidth, right = width - JIRowButtonWidth - 8;
+  [v addSubview: JILabel(NSMakeRect(x, y + 4, right - x - JIMemoryWidth, 16),
+			 NBIMEEngineText([info objectForKey: @"Summary"]), JISmallFont())];
+  NSTextField *m = JILabel(NSMakeRect(right - JIMemoryWidth, y + 4, JIMemoryWidth, 16),
+			   size, JISmallFont());
+  [m setAlignment: NSRightTextAlignment];
+  [v addSubview: m];
+}
+
+- (NSButton *) _rowButton: (NSString *)title at: (CGFloat)y width: (CGFloat)width
+		   action: (SEL)action tag: (NSUInteger)tag in: (NSView *)v
+{
+  NSButton *b = [self _button: NSMakeRect(width - JIRowButtonWidth, y + 1, JIRowButtonWidth, JIButtonHeight)
+			 type: NSMomentaryPushInButton title: title state: NO action: action in: v];
+  [b setTag: (NSInteger)tag];
+  return b;
+}
+
+/* A row for each engine and each that can be added, then what the chosen
+   one can be set to, and its server. Everything about an engine comes from
+   its engine.plist. */
 - (NSView *) _engineSection: (CGFloat)width
 {
   JIFlippedView *v = [[JIFlippedView alloc] initWithFrame: NSMakeRect(0, 0, width, 100)];
-  if (!NBIMEEnginesInstalled())
-    {
-      CGFloat h = add_note(v, 0, 0, width, NBIMEString(@"No conversion engine is installed. Install the nbime-mozc package and log in again."));
-      [v setFrameSize: NSMakeSize(width, h)];
-      return v;
-    }
+  BOOL any = NBIMEEnginesInstalled(), canFind = [JICatalog available];
   NSString *chosen = _changingTo ? _changingTo : NBIMESetting(@"Engine");
-  CGFloat y = 0, x = JIIndent + JIEngineNameWidth;
+  BOOL idle = _changingTo == nil && ![_catalog isBusy];
+  CGFloat y = 0;
   _engines = NBIMEEngines();
-  for (NSUInteger i = 0; i < [_engines count]; i++)
+  if (!any)
+    y += add_note(v, 0, y, width, canFind
+      ? NBIMEString(@"No conversion engine is installed. Find one to add.")
+      : NBIMEString(@"No conversion engine is installed. Install the nbime-mozc package and log in again.")) + 8;
+  for (NSUInteger i = 0; any && i < [_engines count]; i++)
     {
       NSString *e = [_engines objectAtIndex: i];
-      NSButton *b = [self _button: NSMakeRect(0, y, x, JISwitchHeight) type: NSRadioButton
+      NSButton *b = [self _button: NSMakeRect(0, y + 3, JIIndent + JIEngineNameWidth, JISwitchHeight)
+			     type: NSRadioButton
 			    title: NBIMEEngineName(e) state: [e isEqualToString: chosen]
 			   action: @selector(chooseEngine:) in: v];
       [b setTag: (NSInteger)i];
-      [b setEnabled: _changingTo == nil];
-      [v addSubview: JILabel(NSMakeRect(x, y + 1, width - x - JIMemoryWidth, 16),
-			     NBIMEEngineSummary(e), JISmallFont())];
+      [b setEnabled: idle];
       NSInteger mb = NBIMEEngineMemory(e);
-      if (mb > 0)
+      [self _engineRow: e info: NBIMEEngineInfo(e)
+		  size: mb > 0 ? [NSString stringWithFormat: NBIMEString(@"%ld MB"), (long)mb] : @""
+		    at: y width: width in: v];
+      /* What the user added. The one in use stays. */
+      if ([_catalog hasUpdateFor: e])
+	[[self _rowButton: NBIMEString(@"Update") at: y width: width
+		   action: @selector(updateEngine:) tag: i in: v] setEnabled: idle];
+      else if (NBIMEEngineIsOwn(e))
+	[[self _rowButton: NBIMEString(@"Remove") at: y width: width
+		   action: @selector(removeEngine:) tag: i in: v]
+	  setEnabled: idle && ![e isEqualToString: chosen]];
+      y += JIRow;
+    }
+
+  if (canFind)
+    {
+      _offers = [_catalog offers];
+      for (NSUInteger i = 0; i < [_offers count]; i++)
 	{
-	  NSTextField *m = JILabel(NSMakeRect(width - JIMemoryWidth, y + 1, JIMemoryWidth, 16),
-				   [NSString stringWithFormat: NBIMEString(@"%ld MB"), (long)mb],
-				   JISmallFont());
-	  [m setAlignment: NSRightTextAlignment];
-	  [v addSubview: m];
+	  NSString *e = [_offers objectAtIndex: i];
+	  NSDictionary *info = [_catalog infoFor: e];
+	  NSTextField *name = JILabel(NSMakeRect(JIIndent, y + 4, JIEngineNameWidth, 18),
+				      NBIMEEngineText([info objectForKey: @"Name"]), nil);
+	  [name setTextColor: [NSColor disabledControlTextColor]];
+	  [v addSubview: name];
+	  [self _engineRow: e info: info
+		      size: [NSString stringWithFormat: @"\u2193 %lld MB", [_catalog sizeOf: e] / 1000000 + 1]
+			at: y width: width in: v];
+	  [[self _rowButton: NBIMEString(@"Add") at: y width: width
+		     action: @selector(addEngine:) tag: i in: v] setEnabled: idle];
+	  y += JIRow;
 	}
-      y += JILine;
+      y += 6;
+      BOOL stop = [_catalog isBusy];
+      [[self _button: NSMakeRect(0, y, 150, JIButtonHeight) type: NSMomentaryPushInButton
+	       title: stop ? NBIMEString(@"Stop") : NBIMEString(@"Find Engines...") state: NO
+	      action: stop ? @selector(stopCatalog:) : @selector(findEngines:) in: v]
+	setEnabled: _changingTo == nil];
+      if ([_catalog message] != nil)
+	[v addSubview: JILabel(NSMakeRect(158, y + 4, width - 158, 16), [_catalog message], JISmallFont())];
+      y += JIButtonHeight + 6;
+    }
+  if (!any)
+    {
+      [v setFrameSize: NSMakeSize(width, y)];
+      return v;
     }
   y += 4;
   NSBox *line = [[NSBox alloc] initWithFrame: NSMakeRect(0, y, width, 2)];
@@ -646,7 +717,7 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
 - (void) chooseEngine: (id)sender
 {
   NSString *engine = [_engines objectAtIndex: [sender tag]];
-  if (_changingTo != nil)
+  if (_changingTo != nil || [_catalog isBusy])
     return;
   if ([engine isEqualToString: NBIMESetting(@"Engine")])
     {
@@ -666,6 +737,44 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
 			NBIMEString(@"%@ did not answer. The engine from before stays in use."),
 			@"OK", nil, nil, name);
     });
+}
+
+- (void) _catalogChanged: (id)sender
+{
+  _shown = nil;
+  [self _reload];
+}
+
+- (void) findEngines: (id)sender { [_catalog find]; }
+- (void) stopCatalog: (id)sender { [_catalog cancel]; }
+
+- (void) addEngine: (id)sender
+{
+  NSString *engine = [_offers objectAtIndex: [sender tag]];
+  NSDictionary *info = [_catalog infoFor: engine];
+  NSString *name = NBIMEEngineText([info objectForKey: @"Name"]);
+  if (NSRunAlertPanel(NBIMEString(@"Add a Conversion Engine"),
+		      NBIMEString(@"%@ is a download of %d MB, and takes about %d MB of memory while in use. License: %@. It is added only for you."),
+		      NBIMEString(@"Add"), NBIMEString(@"Cancel"), nil, name,
+		      (int)([_catalog sizeOf: engine] / 1000000 + 1),
+		      [[info objectForKey: @"Memory"] intValue],
+		      NBIMEEngineText([info objectForKey: @"License"])) == NSAlertDefaultReturn)
+    [_catalog add: engine];
+}
+
+- (void) updateEngine: (id)sender
+{
+  [_catalog add: [_engines objectAtIndex: [sender tag]]];
+}
+
+- (void) removeEngine: (id)sender
+{
+  NSString *engine = [_engines objectAtIndex: [sender tag]];
+  if (NSRunAlertPanel(NBIMEString(@"Remove the Conversion Engine?"),
+		      NBIMEString(@"%@ is removed from this computer for you. What was learned and your own words stay."),
+		      NBIMEString(@"Remove"), NBIMEString(@"Cancel"), nil,
+		      NBIMEEngineName(engine)) == NSAlertDefaultReturn)
+    [_catalog remove: engine];
 }
 
 - (void) toggleOption: (id)sender

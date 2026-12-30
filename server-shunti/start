@@ -1,2 +1,2 @@
 #!/bin/sh
-exec "$NBIME_DIR/bin/nbime-shunti" -d "$NBIME_ENGINE"
+exec "$NBIME_ENGINE/nbime-shunti" -d "$NBIME_ENGINE"

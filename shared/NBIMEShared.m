@@ -306,35 +306,63 @@ NBIMEEnginesInstalled(void)
   return engines_dir() != nil && [NBIMEEngines() count] > 0;
 }
 
-static NSString *
-engine_file(NSString *engine, NSString *file)
+/* The folders of engines: the user's own first. */
+static NSArray *
+engine_folders(void)
 {
-  return [[[NBIMEProgramDir() stringByAppendingPathComponent: @"engines"]
-	    stringByAppendingPathComponent: engine] stringByAppendingPathComponent: file];
+  NSString *own = [NSHomeDirectory() stringByAppendingPathComponent: @"Library/NBIME/engines"];
+  NSString *all = [NBIMEProgramDir() stringByAppendingPathComponent: @"engines"];
+  return [own isEqualToString: all] ? [NSArray arrayWithObject: own]
+				    : [NSArray arrayWithObjects: own, all, nil];
 }
 
-BOOL
-NBIMEEngineInstalled(NSString *engine)
+/* The engine's folder, or nil. */
+static NSString *
+engine_folder(NSString *engine)
 {
   if (![engine isKindOfClass: [NSString class]] || [engine length] == 0)
-    return NO;
+    return nil;
   /* A name, not a path. */
   for (NSUInteger i = 0; i < [engine length]; i++)
     {
       unichar c = [engine characterAtIndex: i];
       if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'))
-	return NO;
+	return nil;
     }
   NSFileManager *fm = [NSFileManager defaultManager];
-  return [fm isExecutableFileAtPath: engine_file(engine, @"start")]
-    && [fm isReadableFileAtPath: engine_file(engine, @"engine.plist")];
+  for (NSString *dir in engine_folders())
+    {
+      NSString *path = [dir stringByAppendingPathComponent: engine];
+      if ([fm isExecutableFileAtPath: [path stringByAppendingPathComponent: @"start"]]
+	  && [fm isReadableFileAtPath: [path stringByAppendingPathComponent: @"engine.plist"]])
+	return path;
+    }
+  return nil;
+}
+
+static NSString *
+engine_file(NSString *engine, NSString *file)
+{
+  return [engine_folder(engine) stringByAppendingPathComponent: file];
+}
+
+BOOL
+NBIMEEngineInstalled(NSString *engine)
+{
+  return engine_folder(engine) != nil;
+}
+
+BOOL
+NBIMEEngineIsOwn(NSString *engine)
+{
+  return [engine_folder(engine) hasPrefix: [NSHomeDirectory() stringByAppendingString: @"/"]];
 }
 
 NSDictionary *
 NBIMEEngineInfo(NSString *engine)
 {
-  NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:
-				    engine_file(engine, @"engine.plist")];
+  NSString *file = engine_file(engine, @"engine.plist");
+  NSDictionary *d = file ? [NSDictionary dictionaryWithContentsOfFile: file] : nil;
   return d ? d : [NSDictionary dictionary];
 }
 
@@ -348,12 +376,20 @@ by_order(id a, id b, void *infos)
 }
 
 NSArray *
+NBIMESortedEngines(NSDictionary *infos)
+{
+  return [[infos allKeys] sortedArrayUsingFunction: by_order context: (__bridge void *)infos];
+}
+
+NSArray *
 NBIMEEngines(void)
 {
-  NSString *dir = [NBIMEProgramDir() stringByAppendingPathComponent: @"engines"];
+  NSMutableSet *names = [NSMutableSet set];
+  for (NSString *dir in engine_folders())
+    [names addObjectsFromArray: [[NSFileManager defaultManager] contentsOfDirectoryAtPath: dir
+										   error: NULL]];
   NSMutableDictionary *infos = [NSMutableDictionary dictionary];
-  for (NSString *name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath: dir
-									      error: NULL])
+  for (NSString *name in names)
     {
       if (!NBIMEEngineInstalled(name))
 	continue;
@@ -362,7 +398,7 @@ NBIMEEngines(void)
       if ([[info objectForKey: @"Type"] isEqual: @"converter"])
 	[infos setObject: info forKey: name];
     }
-  return [[infos allKeys] sortedArrayUsingFunction: by_order context: (__bridge void *)infos];
+  return NBIMESortedEngines(infos);
 }
 
 NSString *

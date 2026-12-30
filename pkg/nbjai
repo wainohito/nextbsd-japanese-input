@@ -57,7 +57,7 @@ remove() {
     pgrep -P "$d" -f '^/Local/Library/NBIME/' >/dev/null && kill "$d"
   done
   sleep 1
-  pkill -f '^/Local/Library/NBIME/bin/nbime-' 2>/dev/null
+  pkill -f '^/Local/Library/NBIME/engines/[a-z0-9-]*/nbime-' 2>/dev/null
   [ -f "$PL" ] && tail -r "$PL" | while IFS= read -r t; do rm -rf "$t"; done
   [ -f "$MD" ] && tail -r "$MD" | while IFS= read -r d; do rmdir "$d" 2>/dev/null; done
   rm -f "$PL" "$MD"

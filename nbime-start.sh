@@ -6,14 +6,15 @@
 #   nbime-start.sh ready ENGINE  the same, and wait until it answers; exit
 #                                status 1 when it doesn't
 #   nbime-start.sh only          stop all but the chosen one
-#   nbime-start.sh restart|stop
+#   nbime-start.sh restart
+#   nbime-start.sh stop [ENGINE]
 # A server that runs (or is starting) stays.
 #
-# An engine is a folder engines/NAME with engine.plist, which tells the
+# An engine is a folder engines/NAME, here or in the user's own
+# ~/Library/NBIME (which comes first), with engine.plist, which tells the
 # settings and the Dock about it, and start, which becomes the server
-# (exec). start gets NBIME_DIR (where bin, lib and engines are),
-# NBIME_ENGINE (its own folder) and NBIME_SOCKET (where to listen, also
-# the servers' default). See ENGINES.md.
+# (exec). start gets NBIME_ENGINE (its own folder) and NBIME_SOCKET (where
+# to listen, also the servers' default). See ENGINES.md.
 #
 # Who runs this: the Dock's Japanese Input extra when the Dock starts (so
 # at login), the settings, and the IME when it can't reach its server. (A
@@ -24,11 +25,19 @@ SOCK=/tmp/nbime-$(id -u)
 LOGS=$HOME/Library/Logs
 mkdir -p "$SOCK" "$LOGS" && chmod 700 "$SOCK"
 
-installed() {
+# The engine's folder.
+folder() {
 	case $1 in ''|*[!a-z0-9-]*) return 1 ;; esac
-	[ -x "$N/engines/$1/start" ] && [ -r "$N/engines/$1/engine.plist" ]
+	for d in "$HOME/Library/NBIME/engines/$1" "$N/engines/$1"; do
+		[ -x "$d/start" ] && [ -r "$d/engine.plist" ] && echo "$d" && return
+	done
+	return 1
 }
-engines() { for d in "$N"/engines/*/; do d=$(basename "$d"); installed "$d" && echo "$d"; done; }
+installed() { folder "$1" > /dev/null; }
+engines() {
+	ls "$HOME/Library/NBIME/engines" "$N/engines" 2>/dev/null | sort -u |
+	    while read -r e; do installed "$e" && echo "$e"; done
+}
 
 # The setting, or what there is: Mozc, else the first by name (the same as
 # NBIMESettings).
@@ -62,9 +71,10 @@ start() {
 		echo "$1: running"
 		return
 	fi
-	NBIME_DIR=$N NBIME_ENGINE=$N/engines/$1 NBIME_SOCKET=$SOCK/$1.sock \
+	F=$(folder "$1")
+	NBIME_ENGINE=$F NBIME_SOCKET=$SOCK/$1.sock \
 	    /usr/sbin/daemon -f -r -R 2 -P "$SOCK/$1.pid" -t "nbime-$1" \
-	    -o "$LOGS/NBIME-$1.log" "$N/engines/$1/start"
+	    -o "$LOGS/NBIME-$1.log" "$F/start"
 	echo "$1: started"
 }
 
@@ -81,6 +91,6 @@ ready)	start "$2" || exit 1
 only)	sleep 1			# the apps are changing over
 	stop_but "$(chosen)" ;;
 restart) stop_but ''; sleep 1; start "$(chosen)" ;;
-stop)	stop_but '' ;;
+stop)	if [ -n "$2" ]; then stop_one "$2"; else stop_but ''; fi ;;
 *)	sed -n 's/^#   //p' "$0" >&2; exit 2 ;;
 esac

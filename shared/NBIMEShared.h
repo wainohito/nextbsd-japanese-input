@@ -99,10 +99,13 @@ NSString *NBIMEProgramDir(void);
    the IME leaves every app alone and the Dock shows no extra. */
 BOOL NBIMEEnginesInstalled(void);
 /* The engines installed, in the order to show them: the folders in
-   NBIMEProgramDir()/engines with an engine.plist (ENGINES.md). Nothing
-   else knows their names, except that Mozc is the default. */
+   ~/Library/NBIME/engines, the user's own, and NBIMEProgramDir()/engines
+   with an engine.plist (ENGINES.md). Nothing else knows their names,
+   except that Mozc is the default. */
 NSArray *NBIMEEngines(void);
 BOOL NBIMEEngineInstalled(NSString *engine);
+/* The user added it (it can be taken away without an administrator). */
+BOOL NBIMEEngineIsOwn(NSString *engine);
 /* An engine's engine.plist, and from it: its name on screen, a line on
    what it is like, and the memory it takes in MB (0: not said). */
 NSDictionary *NBIMEEngineInfo(NSString *engine);
@@ -111,6 +114,8 @@ NSString *NBIMEEngineSummary(NSString *engine);
 NSInteger NBIMEEngineMemory(NSString *engine);
 /* A text in engine.plist: a string, or one for each language (en, ja). */
 NSString *NBIMEEngineText(id text);
+/* The same from an engine.plist's contents, for one not installed. */
+NSArray *NBIMESortedEngines(NSDictionary *infos);	/* name -> contents */
 /* Its own settings (Options), those that can be used: a choice has only
    the Choices whose File is there. NBIMEEngineOptionValue is what is set,
    NSNumber or NSString. NBIMESetEngineOption writes it and tells the

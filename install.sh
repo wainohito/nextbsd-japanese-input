@@ -1,6 +1,7 @@
 #!/bin/sh
 # Installs NBInputMethod for the current user from the build trees:
-#   ~/Library/NBIME/bin          engine servers, nbime-start.sh
+#   ~/Library/NBIME/bin          nbime-start.sh, nbime-engine.sh
+#   ~/Library/NBIME/engines      the conversion engines
 #   ~/Library/Bundles            NBInputMethod.bundle (the IME in apps)
 #   ~/Library/DockExtras         JapaneseInput.dockextra (the Dock's panel)
 #   ~/Applications               JapaneseInput.app (the settings)
@@ -16,29 +17,33 @@ cd "$(dirname "$0")"
 N=$HOME/Library/NBIME/bin
 mkdir -p "$N"
 rm -f "$N/nbime-anthy"
-install -m 755 server-mozc/nbime-mozc "$N/"
-mkdir -p "$N/../engines"
-rm -rf "$N/../engines/mozc"
-cp -R server-mozc/mozc "$N/../engines/mozc"
-if [ -x server-shunti/nbime-shunti ]; then
-	install -m 755 server-shunti/nbime-shunti "$N/"
-	rm -rf "$N/../engines/shunti"
-	cp -R server-shunti/shunti "$N/../engines/shunti"
-fi
+install -m 755 nbime-start.sh nbime-engine.sh "$N/"
+# Each engine is a folder (ENGINES.md).
+D=$HOME/Library/NBIME/engines
 P=server-azookey/.build/out/Products/Release-freebsd-x86_64
-[ -x $P/nbime-azookey ] && install -m 755 $P/nbime-azookey "$N/"
-# azooKey finds its dictionary in resource bundles beside the binary.
-for b in $P/*.bundle; do
-	[ -d "$b" ] || continue
-	rm -rf "$N/$(basename $b)"
-	cp -R "$b" "$N/"
-done
-install -m 755 nbime-start.sh "$N/"
+mkdir -p "$D"
+rm -rf "$D/mozc"
+cp -R server-mozc/mozc "$D/mozc"
+install -m 755 server-mozc/nbime-mozc "$D/mozc/"
+if [ -x server-shunti/nbime-shunti ]; then
+	rm -rf "$D/shunti"
+	cp -R server-shunti/shunti "$D/shunti"
+	install -m 755 server-shunti/nbime-shunti "$D/shunti/"
+fi
+if [ -x $P/nbime-azookey ]; then
+	mkdir -p "$D/azookey"
+	install -m 755 $P/nbime-azookey "$D/azookey/"
+	# It finds its dictionary in resource bundles beside the binary.
+	for b in $P/*.bundle; do
+		[ -d "$b" ] || continue
+		rm -rf "$D/azookey/$(basename $b)"
+		cp -R "$b" "$D/azookey/"
+	done
+fi
 for e in mozc shunti azookey; do
-	[ -x "$N/nbime-$e" ] || continue
-	mkdir -p "$N/../engines/$e"
-	install -m 644 "server-$e/engine.plist" "$N/../engines/$e/"
-	install -m 755 "server-$e/start" "$N/../engines/$e/"
+	[ -x "$D/$e/nbime-$e" ] || continue
+	install -m 644 "server-$e/engine.plist" "$D/$e/"
+	install -m 755 "server-$e/start" "$D/$e/"
 done
 export GNUSTEP_CONFIG_FILE=${GNUSTEP_CONFIG_FILE:-/var/run/loginwindow/GNUstep/GNUstep.conf}
 . /System/Library/Makefiles/GNUstep.sh
@@ -49,7 +54,7 @@ for d in frontend dockextra settings webkit-gnustep terminal; do
 	gmake -C $d >/dev/null && gmake -C $d install >/dev/null
 	echo "$d: installed"
 done
-echo "servers: installed in $N"
+echo "engines: installed in $D"
 
 # Every app of this user loads the IME (NSGlobalDomain), except those in
 # the ExcludedApps setting; an app's own GSAppKitUserBundles would hide

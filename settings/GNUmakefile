@@ -5,7 +5,7 @@ GNUSTEP_INSTALLATION_DOMAIN ?= USER
 include $(GNUSTEP_MAKEFILES)/common.make
 
 APP_NAME = JapaneseInput
-JapaneseInput_OBJC_FILES = main.m JIController.m Shared.m
+JapaneseInput_OBJC_FILES = main.m JIController.m JICatalog.m Shared.m
 JapaneseInput_LANGUAGES = English Japanese
 JapaneseInput_LOCALIZED_RESOURCE_FILES = Localizable.strings
 # With the other settings apps in the SYSTEM domain (apps-settings'
