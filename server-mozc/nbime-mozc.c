@@ -463,13 +463,34 @@ send_key(uint64_t id, const char *text, int special, int shift, const char *ctx,
 	return ok;
 }
 
+/* The reading, a character at a time, as Mozc has it from a keyboard. In
+   one piece it finds a segment's part by the half-width length, and ﾃﾞ is
+   two characters where で is one: the half-width candidates of the
+   segments after it came out shifted. */
+static int
+send_reading(uint64_t id, const char *kana, const char *ctx, struct output *o)
+{
+	while (*kana) {
+		char c[8];
+		size_t n = 1;
+		while (n < sizeof c - 1 && (kana[n] & 0xC0) == 0x80)
+			n++;
+		memcpy(c, kana, n);
+		c[n] = '\0';
+		if (!send_key(id, c, 0, 0, ctx, o))
+			return 0;
+		kana += n;
+	}
+	return 1;
+}
+
 /* The reading converted, in a new session. */
 static int
 begin(uint64_t *id, const char *ctx, const char *kana, struct output *o)
 {
 	if (*kana == '\0' || !mozc_ready() || !session_simple(CREATE_SESSION, id))
 		return 0;
-	if (send_key(*id, kana, 0, 0, ctx, o)
+	if (send_reading(*id, kana, ctx, o)
 	    && send_key(*id, NULL, KEY_SPACE, 0, ctx, o) && o->nseg > 0)
 		return 1;
 	session_simple(DELETE_SESSION, id);
