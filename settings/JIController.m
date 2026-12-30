@@ -250,9 +250,9 @@ model_installed(NSString *model)
 /* Rebuilds the window when anything it shows has changed. */
 - (void) _reload
 {
-  NSString *state = [NSString stringWithFormat: @"%@\n%@\n%@\n%d",
+  NSString *state = [NSString stringWithFormat: @"%@\n%@\n%@\n%d %d",
 			      NBIMESettings(), [self _mozcState], [self _azookeyState],
-			      (int)NBIMEDockExtraShown()];
+			      (int)NBIMEDockExtraShown(), (int)NBIMETurnedOn()];
   if ([state isEqualToString: _shown])
     return;
   _shown = state;
@@ -382,6 +382,16 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
 				       NBIMECurrentToggleKeyName()],
 			 JISmallFont())];
   /* The keys, the excluded apps: in the 辞書と設定 menu. */
+
+  /* On or off for this user; the rest of the window is how it works. */
+  CGFloat y = JIIconSize + 10;
+  [self _button: NSMakeRect(x, y, width - x, JISwitchHeight) type: NSSwitchButton
+	  title: NBIMEString(@"Use Japanese input") state: NBIMETurnedOn()
+	 action: @selector(toggleTurnedOn:) in: v];
+  y += JILine;
+  y += add_note(v, x + JIIndent, y, width - x - JIIndent,
+		NBIMEString(@"Only for you. Apps start using it when they next open."));
+  [v setFrameSize: NSMakeSize(width, y)];
   return v;
 }
 
@@ -452,9 +462,11 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
   [v addSubview: JILabel(NSMakeRect(0, y, width - JIButtonWidth - 8, 18),
 			 [NSString stringWithFormat: NBIMEString(@"Mozc: %@"), [self _mozcState]],
 			 JISmallFont())];
-  [self _button: NSMakeRect(width - JIButtonWidth, y + 4, JIButtonWidth, JIButtonHeight)
-	   type: NSMomentaryPushInButton title: NBIMEString(@"Restart") state: NO
-	 action: @selector(restartServers:) in: v];
+  NSButton *restart =
+    [self _button: NSMakeRect(width - JIButtonWidth, y + 4, JIButtonWidth, JIButtonHeight)
+	     type: NSMomentaryPushInButton title: NBIMEString(@"Restart") state: NO
+	   action: @selector(restartServers:) in: v];
+  [restart setEnabled: NBIMETurnedOn()];
   y += 18;
   if (haveAzooKey)
     [v addSubview: JILabel(NSMakeRect(0, y, width - JIButtonWidth - 8, 18),
@@ -601,6 +613,14 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
   [self _reload];
 }
 
+- (void) toggleTurnedOn: (id)sender
+{
+  if (!NBIMESetTurnedOn([sender state] == NSOnState))
+    NSBeep();
+  _shown = nil;			/* the switch as it is now */
+  [self _reload];
+}
+
 - (void) chooseAzooKey: (id)sender { [self _setEngine: @"azookey"]; }
 - (void) chooseMozc: (id)sender { [self _setEngine: @"mozc"]; }
 
@@ -627,7 +647,8 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
     }
   NBIMESetSetting(@"ZenzaiModel", model);
   /* The model is loaded when azooKey starts. */
-  NBIMERunStartScript(@"restart");
+  if (NBIMETurnedOn())
+    NBIMERunStartScript(@"restart");
   [self _reload];
 }
 

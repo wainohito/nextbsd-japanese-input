@@ -57,6 +57,7 @@ nblog(NSString *fmt, ...)
   NBState _state;
   NBRomaji *_romaji;
   NSMutableArray *_segments;	/* NBSegment, while converting */
+  BOOL _turnedOff;		/* NBIMESetTurnedOn(NO) since the app started */
   NSInteger _focus;		/* the segment being worked on */
   BOOL _showList;		/* the candidate list is open */
   NBForm _lastForm;		/* for F9/F10 case cycling */
@@ -111,7 +112,7 @@ nblog(NSString *fmt, ...)
 		  name: NBModeChangeRequest object: nil];
       [dnc addObserver: self selector: @selector(_queryRequest:)
 		  name: NBStateQuery object: nil];
-      [dnc addObserver: self selector: @selector(_applySettings)
+      [dnc addObserver: self selector: @selector(_settingsChanged:)
 		  name: NBIMESettingsChanged object: nil];
       /* The Dock shows the state of the app in front. */
       NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
@@ -125,6 +126,23 @@ nblog(NSString *fmt, ...)
 }
 
 - (BOOL) isEnabled { return _enabled; }
+
+- (void) _settingsChanged: (NSNotification *)n
+{
+  NSDictionary *info = [n userInfo];
+  if ([[info objectForKey: @"Key"] isEqual: NBIMETurnedOnKey])
+    {
+      /* Turned off for this user: this app has the bundle until it quits,
+	 so it steps aside. */
+      BOOL on = [[info objectForKey: @"Value"] boolValue];
+      if (!on)
+	[self setEnabled: NO];
+      _turnedOff = !on;
+      if (on && [NSApp isActive])
+	[self _postStateActive: YES];
+    }
+  [self _applySettings];
+}
 
 /* The settings app's choices that act here (the engine comes with its
    own request). */
@@ -214,7 +232,7 @@ nblog(NSString *fmt, ...)
 
 - (void) setEnabled: (BOOL)flag
 {
-  if (flag == _enabled)
+  if (flag == _enabled || (flag && _turnedOff))
     return;
   if (!flag)
     [self _commitAll];
@@ -799,8 +817,22 @@ is_password_client(id client)
 /* YES when the key was used. */
 - (BOOL) _handleKey: (NSEvent *)e client: (id)client
 {
+  if (_turnedOff)
+    return NO;
   NSUInteger mods = [e modifierFlags];
   NSString *plain = [e charactersIgnoringModifiers];
+
+  /* A key that types nothing: one of the Japanese keys, or not ours. */
+  if ([[e characters] length] == 0
+      && !(mods & (NSControlKeyMask | NSAlternateKeyMask | NSCommandKeyMask)))
+    {
+      unsigned sym = NBKeysymForKeyCode([e keyCode]);
+      if (sym < 0xff21 || sym > 0xff34)
+	return NO;
+      if (![e isARepeat])
+	[self handleModeKeysym: sym];
+      return YES;
+    }
   unichar c = [plain length] > 0 ? [plain characterAtIndex: 0] : 0;
   BOOL ctrl = (mods & NSControlKeyMask) != 0;
   BOOL cmd = (mods & NSCommandKeyMask) != 0;

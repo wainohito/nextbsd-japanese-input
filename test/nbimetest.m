@@ -58,6 +58,25 @@ key(NSString *chars, NSUInteger mods)
   [tv interpretKeyEvents: [NSArray arrayWithObject: e]];
 }
 
+/* The XKB keycodes of the keys used here (evdev). */
+static unsigned
+keycode_for(unsigned keysym)
+{
+  switch (keysym)
+    {
+    case 0xff2a: case 0xfe52: return 49;	/* 半角/全角; ^ (dead) on a
+						   German keyboard */
+    case 0xff23: return 100;
+    case 0xff22: return 102;
+    case 0xff31: return 130;
+    case 0xff34: return 131;
+    case 0xffeb: return 133;
+    case 0xffec: return 134;
+    case 0xffe1: return 50;
+    }
+  return 0;
+}
+
 /* A key from WindowServer with no text (the Japanese keys), into the
    backend as it reads one. */
 static void
@@ -69,9 +88,30 @@ wsevent(int type, unsigned keysym)
     [GSCurrentServer() methodForSelector: @selector(_keyEvent:)];
   ev.hdr.type = type;
   ev.u.key.keysym = keysym;
+  ev.u.key.keycode = keycode_for(keysym);
   if (keysym == 0xffeb || keysym == 0xffec)
     ev.u.key.modifiers = WS_MOD_COMMAND;
   send(GSCurrentServer(), @selector(_keyEvent:), &ev);
+}
+
+/* What the backend made of it, as the app's event loop hands it to the
+   text view. */
+static int delivered;
+
+static void
+deliver(void)
+{
+  NSEvent *e;
+  delivered = 0;
+  while ((e = [NSApp nextEventMatchingMask: NSKeyDownMask | NSKeyUpMask
+				 untilDate: [NSDate dateWithTimeIntervalSinceNow: 0.05]
+				    inMode: NSDefaultRunLoopMode
+				   dequeue: YES]) != nil)
+    if ([e type] == NSKeyDown)
+      {
+	delivered++;
+	[tv keyDown: e];
+      }
 }
 
 static void
@@ -79,6 +119,7 @@ wskey(unsigned keysym)
 {
   wsevent(WS_EVENT_KEY_DOWN, keysym);
   wsevent(WS_EVENT_KEY_UP, keysym);
+  deliver();
 }
 
 static void
@@ -145,6 +186,17 @@ expect(NSString *what, NSString *want)
 {
   check(what, [[tv string] copy], want);
   [tv setString: @""];
+}
+
+/* As NBIMESetTurnedOn tells the apps, from the settings app. */
+static void
+turned_on(BOOL on)
+{
+  [[NSDistributedNotificationCenter defaultCenter]
+    postNotificationName: @"org.nextbsd.NBInputMethod.settingsChanged" object: nil
+		userInfo: @{@"Key": @"TurnedOn", @"Value": [NSNumber numberWithBool: on]}
+      deliverImmediately: YES];
+  [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.5]];
 }
 
 int
@@ -453,6 +505,25 @@ main(int argc, char **argv)
       wskey(0xff23);				/* 変換 while composing: convert */
       special(NSCarriageReturnCharacter);
       expect(@"変換: on, then converts", @"日本語");
+      wskey(0xfe52);				/* a dead key, on 半角/全角's code */
+      check(@"a dead key reaches the app", delivered == 1 ? @"YES" : @"NO", @"YES");
+      type(@"ka"); special(NSCarriageReturnCharacter);
+      expect(@"and doesn't switch", @"か");
+
+      printf("-- turned off for this user\n");
+      type(@"nihongo");
+      turned_on(NO);
+      expect(@"off: what was typed is kept", @"にほんご");
+      key(@" ", NSControlKeyMask);
+      wskey(0xff31);
+      wskey(0xffec);
+      [tv setString: @""];
+      type(@"ka");
+      expect(@"off: no key turns it on", @"ka");
+      turned_on(YES);
+      wskey(0xff31);
+      type(@"ka"); special(NSCarriageReturnCharacter);
+      expect(@"on again", @"か");
 
       printf("-- Command alone (US keyboard)\n");
       wskey(0xffeb);				/* left ⌘ */

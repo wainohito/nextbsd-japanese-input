@@ -11,6 +11,8 @@ NSString * const NBIMESetEnabledRequest = @"org.nextbsd.NBInputMethod.setEnabled
 NSString * const NBIMEQueryRequest = @"org.nextbsd.NBInputMethod.query";
 NSString * const NBIMESettingsChanged = @"org.nextbsd.NBInputMethod.settingsChanged";
 
+NSString * const NBIMETurnedOnKey = @"TurnedOn";
+
 NSString * const NBIMEDockExtraIdentifier = @"org.nextbsd.dockextra.nbime";
 NSString * const NBIMEDockSetExtraHidden = @"org.nextbsd.Dock.SetExtraHidden";
 NSString * const NBIMEDockExtrasChanged = @"org.nextbsd.Dock.ExtrasChanged";
@@ -133,6 +135,107 @@ NBIMESetSetting(NSString *key, id value)
     postNotificationName: NBIMESettingsChanged object: nil
 		userInfo: [NSDictionary dictionaryWithObject: key forKey: @"Key"]
       deliverImmediately: YES];
+}
+
+/* ------------------------------------------------------------------ */
+/* On or off for this user                                             */
+
+static NSString * const BundlesKey = @"GSAppKitUserBundles";
+static NSString * const IMEBundle = @"NBInputMethod.bundle";
+
+static NSArray *
+bundle_list(id value)
+{
+  return [value isKindOfClass: [NSArray class]] ? value : nil;
+}
+
+static BOOL
+has_ime(NSArray *list)
+{
+  for (id path in list)
+    if ([path isKindOfClass: [NSString class]]
+	&& [[path lastPathComponent] isEqual: IMEBundle])
+      return YES;
+  return NO;
+}
+
+/* The user's own list, and the system's (GlobalDefaults), which counts
+   only when the user has none. Not -objectForKey:, which would also see
+   this app's own domain and its arguments. */
+static NSArray *
+user_bundles(void)
+{
+  NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+  [d synchronize];
+  return bundle_list([[d persistentDomainForName: NSGlobalDomain]
+		       objectForKey: BundlesKey]);
+}
+
+static NSArray *
+system_bundles(void)
+{
+  return bundle_list([[[NSUserDefaults standardUserDefaults]
+			volatileDomainForName: @"GSConfigDomain"]
+		       objectForKey: BundlesKey]);
+}
+
+BOOL
+NBIMETurnedOn(void)
+{
+  NSArray *user = user_bundles();
+  return has_ime(user != nil ? user : system_bundles());
+}
+
+/* The IME's bundle: the user's, then /Local's, then the system's. */
+static NSString *
+ime_bundle_path(void)
+{
+  for (NSString *dir in NSSearchPathForDirectoriesInDomains(NSLibraryDirectory,
+							     NSAllDomainsMask, YES))
+    {
+      NSString *path = [[dir stringByAppendingPathComponent: @"Bundles"]
+			 stringByAppendingPathComponent: IMEBundle];
+      if ([[NSFileManager defaultManager] fileExistsAtPath: path])
+	return path;
+    }
+  return nil;
+}
+
+BOOL
+NBIMESetTurnedOn(BOOL on)
+{
+  NSString *path = ime_bundle_path();
+  if (on && path == nil)
+    return NO;
+  NSArray *user = user_bundles(), *system = system_bundles();
+  if (on != has_ime(user != nil ? user : system))
+    {
+      NSMutableArray *list = [NSMutableArray array];
+      for (id p in (user != nil ? user : system))
+	if (!has_ime([NSArray arrayWithObject: p]))
+	  [list addObject: p];
+      if (on)
+	[list addObject: path];
+      NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+      NSMutableDictionary *global = [NSMutableDictionary dictionaryWithDictionary:
+				       [d persistentDomainForName: NSGlobalDomain]];
+      /* An empty list only where it has to hide the system's. */
+      if ([list count] == 0 && [system count] == 0)
+	[global removeObjectForKey: BundlesKey];
+      else
+	[global setObject: list forKey: BundlesKey];
+      [d setPersistentDomain: global forName: NSGlobalDomain];
+      if (![d synchronize])
+	return NO;
+    }
+  NBIMERunStartScript(on ? nil : @"stop");
+  [[NSDistributedNotificationCenter defaultCenter]
+    postNotificationName: NBIMESettingsChanged object: nil
+		userInfo: [NSDictionary dictionaryWithObjectsAndKeys:
+					  NBIMETurnedOnKey, @"Key",
+					[NSNumber numberWithBool: on], @"Value", nil]
+      deliverImmediately: YES];
+  return YES;
 }
 
 NSString *

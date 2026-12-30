@@ -20,8 +20,8 @@ extern NSString * const NBInputMethodStateNotification;
 @property (nonatomic, readonly) NSString *engine;
 
 - (void) setEnabled: (BOOL)flag;
-/* The Japanese keys GNUstep has no character for (NBIMLoader takes them
-   from the backend): Zenkaku/Hankaku, Kanji (toggle); Kana, Hiragana,
+/* The Japanese keys, which type nothing (their events have no
+   characters): Zenkaku/Hankaku, Kanji (toggle); Kana, Hiragana,
    Katakana, the Mac's かな (Hangul, LANG1) (on); Eisu, the Mac's 英数
    (Hangul_Hanja, LANG2), Muhenkan (off); Henkan (convert while composing,
    else on). YES when it was one of them. */
@@ -29,3 +29,7 @@ extern NSString * const NBInputMethodStateNotification;
 - (void) setEngine: (NSString *)engine;
 
 @end
+
+/* The X keysym of the key last pressed with this keycode, 0 when unknown
+   (NBIMLoader). */
+unsigned NBKeysymForKeyCode(unsigned short code);

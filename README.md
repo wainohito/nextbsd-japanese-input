@@ -21,7 +21,7 @@ an engine or learned.
 
 [NextBSD](https://github.com/nextbsd) のデスクトップ（WindowServer と GNUstep）のための日本語入力プログラムです。
 
-- **NBInputMethod.bundle**：GNUstep のアプリ（TextEdit、Workspace など）で日本語を入力します。アプリにもライブラリにも手を入れずに、GSAppKitUserBundles で読み込まれます。
+- **NBInputMethod.bundle**：GNUstep のアプリ（TextEdit、Workspace など）で日本語を入力します。アプリにもライブラリにも手を入れずに、GSAppKitUserBundles で読み込まれます。使うかどうかはユーザごとで、設定のアプリの「日本語入力を使う」で切り替えます。使わないユーザのアプリには読み込まれず、変換サーバも Dock のタイルも動きません。
 - **JapaneseInput.dockextra**：Dock の入力のタイルです。前面のアプリの入力モード（あ／A）を表示します。クリックするとパネル、右クリックするとメニューが出て、モードと変換エンジンを切り替えます。
 - **JapaneseInput.app**：設定のアプリです（変換、入力、辞書と学習）。
 - **変換サーバ**：nbime-mozc（[Mozc](https://github.com/google/mozc)。標準。速くて軽い）と nbime-azookey（[azooKey](https://github.com/azooKey/AzooKeyKanaKanjiConverter) と Zenzai。賢い。なくてもかまいません）。どちらも別のプロセスで動きます。
@@ -85,8 +85,9 @@ in Browser.app and Terminal.app take it with the patches in
    ▼
  NBInputMethod.bundle (frontend/, loaded through GSAppKitUserBundles)
    NBIMLoader       +currentInputManager returns NBInputManager; the mode
-                    keys (keysyms 0xff21-0xff34), which NextBSD's back end
-                    drops, are taken in -[NextBSDServer _keyEvent:]
+                    keys type nothing: they come as key events with no
+                    characters (libs-back#51), told apart by the keysym
+                    seen in -[NextBSDServer _keyEvent:]
    NBInputManager   modes, romaji to kana, segments, candidates, commit
    NBCandidatePanel candidates at the caret
    NBEngineClient   UNIX socket client (PROTOCOL.md)
@@ -188,8 +189,29 @@ session's LD_LIBRARY_PATH, so the patched libWebKit.so replaces the
 system's for this user only. Remove ~/Library/Libraries/libWebKit.so* to
 go back, and after a system update of WebKit.
 
-Undo: `defaults delete NSGlobalDomain GSAppKitUserBundles`, and remove the
+Undo: turn off "Use Japanese input" in the settings app, and remove the
 files above.
+
+### On or off, for each user
+
+Japanese input is on for a user whose NSGlobalDomain GSAppKitUserBundles
+has NBInputMethod.bundle. "Use Japanese input" in the settings app
+(NBIMESetTurnedOn in `shared/`) adds it to that list or takes it out, and
+leaves other bundles there alone; when it was the only one, the key goes.
+Another program can do the same (a first-login assistant, say), then post
+the distributed notification `org.nextbsd.NBInputMethod.settingsChanged`
+with Key `TurnedOn` and Value.
+
+Turned on, apps use it when they next open. Turned off, apps already
+running have the bundle until they quit, but it steps aside at once. The
+engine servers and the Dock's tile run only for users who have it on.
+A list in GlobalDefaults (the NextBSD-ja-input package has one) turns it on
+for every user without a list of their own.
+
+The Japanese keys need a libs-back with nextbsd-gnustep-corelibs/libs-back#51.
+They reach the input method through the view with the keyboard, so they
+switch it where text is typed. NextBSD 27.0 is built from the `beta`
+branch, which takes the keys from the back end itself.
 
 Japanese text also needs a font with kana and kanji (for example Noto
 Sans JP): the theme's Inter falls back to it through fontconfig.
@@ -252,6 +274,8 @@ synthetic input from outside):
 ```sh
 gmake -C test
 test/obj/nbimetest ~/Library/Bundles/NBInputMethod.bundle     # NSTextView
+test/obj/turnontest                                            # on and off for this user
+test/obj/enginestest ~/Library/DockExtras/JapaneseInput.dockextra yes  # or no, when it's off
 test/obj/docktest ~/Library/DockExtras/JapaneseInput.dockextra # stand-in Dock
 test/obj/webimetest ~/Library/Bundles/NBInputMethod.bundle    # WebView
 terminal/test/obj/termimetest ~/Library/Bundles/NBInputMethod.bundle

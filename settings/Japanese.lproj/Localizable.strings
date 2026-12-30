@@ -82,3 +82,5 @@
 "Mozc: %@" = "Mozc: %@";
 "azooKey: %@" = "azooKey: %@";
 "No conversion engine is installed. Install the nbime-mozc package and log in again." = "変換エンジンが入っていません。nbime-mozc パッケージを入れて、ログインし直してください。";
+"Use Japanese input" = "日本語入力を使う";
+"Only for you. Apps start using it when they next open." = "このユーザだけの設定です。アプリは次に開いたときから使えます。";

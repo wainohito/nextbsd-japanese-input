@@ -2,9 +2,10 @@
    loads every bundle listed in the GSAppKitUserBundles default and
    creates an instance of its principal class; this one makes
    +[NSInputManager currentInputManager] return NBInputManager, except in
-   the apps in the ExcludedApps setting (the bundle is listed in the
-   global domain, so every app loads it). Without the engines installed it
-   changes nothing. */
+   the apps in the ExcludedApps setting. The bundle is listed only in the
+   global domain of users who turned Japanese input on (NBIMESetTurnedOn);
+   for them every app loads it. Without the engines installed it changes
+   nothing. */
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #import "NBInputManager.h"
@@ -20,13 +21,22 @@ nb_current_input_manager(id self, SEL _cmd)
   return [NBInputManager sharedManager];
 }
 
-/* NextBSD's backend (libs-back, -[NextBSDServer _keyEvent:]) drops a key
-   with no text, so the Japanese keys never reach an app. Take those from
-   it first: they switch the IME, in whichever app has the keyboard. */
+/* What NextBSD's backend (libs-back) reads from WindowServer is watched,
+   never kept from it, for two things an NSEvent doesn't say: which key
+   with no text was pressed (the event has only its keycode, and a
+   keyboard's dead keys come the same way), and which Command key. */
 static IMP orig_key_event;
 static IMP orig_pointer_event;
 
-/* A US keyboard has none of those keys: as on a Mac with one, the left
+static uint32_t keysyms[256];			/* by keycode, last pressed */
+
+unsigned
+NBKeysymForKeyCode(unsigned short code)
+{
+  return code < 256 ? keysyms[code] : 0;
+}
+
+/* A US keyboard has none of the Japanese keys: as on a Mac with one, the left
    Command key pressed and let go alone is 英数, the right one かな
    (CommandTap). Another key or a click while it is down, or holding it,
    leaves it the Command key. */
@@ -74,26 +84,16 @@ nb_key_event(id self, SEL _cmd, const ws_event_t *ev)
 {
   if (ev != NULL
       && (ev->hdr.type == WS_EVENT_KEY_DOWN || ev->hdr.type == WS_EVENT_KEY_UP))
-    command_tap(ev);
-  if (ev != NULL
-      && (ev->hdr.type == WS_EVENT_KEY_DOWN || ev->hdr.type == WS_EVENT_KEY_UP)
-      && !(ev->u.key.modifiers & (WS_MOD_CONTROL | WS_MOD_ALT | WS_MOD_COMMAND)))
     {
-      uint32_t sym = ev->u.key.keysym;
-      BOOL mine = (sym >= 0xff21 && sym <= 0xff34);	/* the Japanese and
-							   Korean keysyms */
-      if (mine)
-	{
-	  if (ev->hdr.type == WS_EVENT_KEY_DOWN && !(ev->u.key.flags & WS_KEY_REPEAT))
-	    [[NBInputManager sharedManager] handleModeKeysym: sym];
-	  return;
-	}
+      if (ev->u.key.keycode < 256)
+	keysyms[ev->u.key.keycode] = ev->u.key.keysym;
+      command_tap(ev);
     }
   ((void (*)(id, SEL, const ws_event_t *))orig_key_event)(self, _cmd, ev);
 }
 
 static void
-take_mode_keys(void)
+watch_keys(void)
 {
   Class server = NSClassFromString(@"NextBSDServer");
   Method m = server ? class_getInstanceMethod(server, @selector(_keyEvent:)) : NULL;
@@ -119,7 +119,7 @@ take_mode_keys(void)
 					  @selector(currentInputManager));
 	  if (m != NULL)
 	    method_setImplementation(m, (IMP)nb_current_input_manager);
-	  take_mode_keys();
+	  watch_keys();
 	  done = YES;
 	}
     }

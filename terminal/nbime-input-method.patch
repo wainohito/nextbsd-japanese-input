@@ -1,5 +1,7 @@
---- upstream/TerminalView.h	2026-12-12 01:37:28
-+++ src/TerminalView.h	2026-12-12 01:37:54
+diff --git a/TerminalView.h b/TerminalView.h
+index 3a53289..e9edd24 100644
+--- a/TerminalView.h
++++ b/TerminalView.h
 @@ -74,6 +74,13 @@
    BOOL _blinkOn, _cursorBlink;
    int _cursorShape;
@@ -14,8 +16,10 @@
  }
  
  /** Starts an interactive shell in directory. Repeated calls preserve a running
---- upstream/TerminalView.m	2026-12-12 01:37:28
-+++ src/TerminalView.m	2026-12-12 01:41:55
+diff --git a/TerminalView.m b/TerminalView.m
+index d94deed..46a7e57 100644
+--- a/TerminalView.m
++++ b/TerminalView.m
 @@ -51,7 +51,15 @@
  #endif
  #endif
@@ -32,7 +36,7 @@
  - (CGFloat)gridX;
  - (void)placeScroller;
  
-@@ -1798,6 +1806,8 @@
+@@ -1798,6 +1806,8 @@ - (void)drawRect:(NSRect)dirty
        else
          NSFrameRect (rect);
      }
@@ -41,7 +45,21 @@
    if (_showResizeIndicator || [self inLiveResize])
      {
        NSString *text = [NSString stringWithFormat:@"%d x %d", _columns, _rows];
-@@ -1849,7 +1859,8 @@
+@@ -1827,7 +1837,12 @@ - (void)keyDown:(NSEvent *)event
+ {
+   NSString *characters = [event characters];
+   if (![characters length])
+-    return;
++    {
++      /* A key that types nothing sends nothing, but an input method may
++         use it: a Japanese keyboard's keys switch or convert. */
++      [self composeKey:event];
++      return;
++    }
+   unichar c = [characters characterAtIndex:0];
+   if (_ended && (c == '\r' || c == '\n'))
+     {
+@@ -1849,7 +1864,8 @@ - (void)keyDown:(NSEvent *)event
    _selectionStart = _selectionEnd = -1;
    _wheelRemainder = 0;
    [self updateScroller];
@@ -51,7 +69,7 @@
    if (redraw)
      [self setNeedsDisplay:YES];
    else if (!_blinkOn)
-@@ -1899,6 +1910,12 @@
+@@ -1899,6 +1915,12 @@ - (BOOL)reportMouse:(NSEvent *)event button:(int)button pressed:(BOOL)pressed
  
  - (void)mouseDown:(NSEvent *)event
  {
@@ -64,12 +82,10 @@
    [[self window] makeFirstResponder:self];
    if ([self reportMouse:event button:1 pressed:YES])
      return;
-@@ -2111,6 +2128,209 @@
-       RELEASE (item);
-     }
+@@ -2113,4 +2135,207 @@ - (NSMenu *)menuForEvent:(NSEvent *)event
    return menu;
-+}
-+
+ }
+ 
 +/* ---- Input methods ---------------------------------------------------
 +   An input method (NSInputManager's, such as NBInputMethod for Japanese)
 +   composes text from several keys before it is sent. When one is in use,
@@ -164,8 +180,8 @@
 +  DESTROY (_marked);
 +  [self setNeedsDisplay:YES];
 +  [_terminal send:text];
- }
- 
++}
++
 +- (BOOL)hasMarkedText
 +{
 +  return _marked != nil;

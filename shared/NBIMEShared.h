@@ -3,6 +3,10 @@
    Each of them compiles NBIMEShared.m in (Shared.m includes it). */
 #import <Foundation/Foundation.h>
 
+/* The IME and the extra are both loaded into the Dock: each has to use its
+   own copy (its own strings), not the one loaded first. */
+#pragma GCC visibility push(hidden)
+
 /* The settings: the defaults domain org.nextbsd.NBInputMethod.
      Engine           NSString  mozc | azookey              (mozc)
                                 (NBIMESettings gives one that is
@@ -57,6 +61,22 @@ enum { NBIMEPunctuationJapanese = 0,	/* 、。 */
 NSString *NBIMEPunctuationComma(NSInteger style);
 NSString *NBIMEPunctuationPeriod(NSInteger style);
 
+/* Japanese input is each user's choice: libs-gui loads the bundles in the
+   user's NSGlobalDomain GSAppKitUserBundles into every app they start, and
+   the IME is one of them once it is turned on. A bundle can't be unloaded:
+   apps already running stop using it when it is turned off, and start
+   using it when they next open.
+     NBIMETurnedOn      YES when the user's list (or, without one, the
+                        system's GlobalDefaults) has the IME.
+     NBIMESetTurnedOn   puts it in the user's list or takes it out, leaving
+                        the other bundles there, tells the apps and the Dock
+                        (NBIMESettingsChanged with Key NBIMETurnedOnKey and
+                        Value), and starts or stops the engine servers. NO
+                        when the bundle isn't installed. */
+BOOL NBIMETurnedOn(void);
+BOOL NBIMESetTurnedOn(BOOL on);
+extern NSString * const NBIMETurnedOnKey;
+
 /* The settings, read again from disk; with the defaults filled in. */
 NSDictionary *NBIMESettings(void);
 id NBIMESetting(NSString *key);
@@ -108,3 +128,5 @@ NSArray *NBIMEToggleKeys(void);
 NSString *NBIMEToggleKeyName(NSString *key);
 /* The current one's name. */
 NSString *NBIMECurrentToggleKeyName(void);
+
+#pragma GCC visibility pop

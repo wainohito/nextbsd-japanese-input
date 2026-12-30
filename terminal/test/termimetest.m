@@ -5,6 +5,9 @@
    usage: termimetest BUNDLE */
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
+#import <GNUstepGUI/GSDisplayServer.h>
+#include <WindowServer/WSTypes.h>
+#include <string.h>
 #import "TerminalView.h"
 
 static TerminalView *tv;
@@ -49,6 +52,29 @@ static void
 special(unichar c)
 {
   key([NSString stringWithCharacters: &c length: 1], 0);
+}
+
+/* A key from WindowServer with no text, through the backend. */
+static void
+wskey(unsigned keycode, unsigned keysym)
+{
+  for (int up = 0; up < 2; up++)
+    {
+      ws_event_t ev;
+      memset(&ev, 0, sizeof(ev));
+      ev.hdr.type = up ? WS_EVENT_KEY_UP : WS_EVENT_KEY_DOWN;
+      ev.u.key.keycode = keycode;
+      ev.u.key.keysym = keysym;
+      id server = GSCurrentServer();
+      SEL s = @selector(_keyEvent:);
+      ((void (*)(id, SEL, const ws_event_t *))[server methodForSelector: s])(server, s, &ev);
+    }
+  NSEvent *e;
+  while ((e = [NSApp nextEventMatchingMask: NSKeyDownMask | NSKeyUpMask
+				 untilDate: [NSDate dateWithTimeIntervalSinceNow: 0.05]
+				    inMode: NSDefaultRunLoopMode dequeue: YES]) != nil)
+    if ([e type] == NSKeyDown)
+      [tv keyDown: e];
 }
 
 /* What was sent since the last call, escapes shown as \e. */
@@ -200,6 +226,17 @@ main(int argc, char **argv)
       [tv mouseDown: e];
       check(@"click commits", output(), @"あいう");
       check(@"no marked text after click", marked(), @"(none)");
+
+      printf("-- Japanese keys (they type nothing)\n");
+      wskey(131, 0xff34);			/* 英数 */
+      type(@"ka");
+      check(@"英数: direct", output(), @"ka");
+      wskey(130, 0xff31);			/* かな */
+      type(@"nihongo");
+      wskey(100, 0xff23);			/* 変換 */
+      check(@"かな, 変換: converted", marked(), @"日本語");
+      special('\r');
+      check(@"committed", output(), @"日本語");
 
       printf("-- Japanese off\n");
       key(@" ", NSControlKeyMask);

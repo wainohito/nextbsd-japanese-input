@@ -48,6 +48,7 @@
 @implementation NBDockExtra
 {
   id _host;
+  BOOL _turnedOn;	/* Japanese input is on for this user */
   BOOL _haveClient;	/* the app in front has Japanese input */
   BOOL _enabled;
   int _pid;
@@ -73,8 +74,10 @@
       [dnc postNotificationName: NBIMEQueryRequest object: nil userInfo: nil
 	     deliverImmediately: YES];
       /* The Dock starts at login: start the engine servers with it (the
-	 script leaves running ones alone). */
-      NBIMERunStartScript(nil);
+	 script leaves running ones alone), for those who use it. */
+      _turnedOn = NBIMETurnedOn();
+      if (_turnedOn)
+	NBIMERunStartScript(nil);
     }
   return self;
 }
@@ -118,6 +121,17 @@
 
 - (void) _settingsChanged: (NSNotification *)n
 {
+  NSDictionary *info = [n userInfo];
+  if ([[info objectForKey: @"Key"] isEqual: NBIMETurnedOnKey])
+    {
+      _turnedOn = [[info objectForKey: @"Value"] boolValue];
+      if (!_turnedOn)
+	{
+	  _haveClient = NO;
+	  [_panel orderOut: self];
+	}
+      [_host dockExtraAvailabilityDidChange: self];
+    }
   [_host dockExtraNeedsDisplay: self];
   [self _updatePanel];
 }
@@ -132,7 +146,7 @@
 
 - (BOOL) isAvailable
 {
-  return NBIMEEnginesInstalled();
+  return _turnedOn && NBIMEEnginesInstalled();
 }
 
 - (NSString *) _glyph
