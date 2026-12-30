@@ -5,7 +5,7 @@
   Name = "azooKey";
   Summary = { en = "Converts by context, slower."; ja = "文脈で補正。やや遅い"; };
   Memory = 150;
-  License = "MIT";
+  License = "MIT AND CC-BY-SA-4.0";
   Options = (
     {
       Key = Zenzai;

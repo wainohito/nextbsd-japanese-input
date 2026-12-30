@@ -49,8 +49,9 @@ common)
 	licenses=$dst/LICENSES/nbime-common-MIT.txt deps=
 	mkdir -p "$D/LICENSES"
 	install -m 755 "$here/nbime-start.sh" "$here/nbime-engine.sh" "$D/bin/"
+	install -m 644 "$here/pkg/catalog.conf" "$here/pkg/catalog.signers" "$D/"
 	cp "$here/LICENSE" "$D/LICENSES/nbime-common-MIT.txt"
-	need="bin/nbime-start.sh bin/nbime-engine.sh LICENSES/nbime-common-MIT.txt" ;;
+	need="catalog.conf catalog.signers bin/nbime-start.sh bin/nbime-engine.sh LICENSES/nbime-common-MIT.txt" ;;
 mozc)
 	comment="Mozc for Japanese input, the standard conversion engine"
 	desc="Mozc's conversion server (from FreeBSD's ja-mozc-server) and nbime-mozc, which connects it to the NextBSD desktop's Japanese input. Log out and in again after installing."
@@ -73,9 +74,12 @@ azookey)
 		case $f in *'*'*) continue ;; esac
 		[ ! -e "$f" ] || cp -R "$f" "$A/"
 	done
-	rm -rf "$A"/lib/libanthy* "$A"/LICENSES/*[Aa]nthy* "$A/LICENSES/README" "$A/llama"
+	rm -rf "$A"/lib/libanthy* "$A"/LICENSES/*[Aa]nthy* "$A/LICENSES/README" \
+	    "$A"/LICENSES/nbime-*-MIT.txt "$A/llama"
+	cp "$here"/server-azookey/LICENSES/* "$A/LICENSES/"
+	cp "$here/LICENSE" "$A/LICENSES/nbime-azookey-MIT.txt"
 	describe azookey
-	need="engines/azookey/nbime-azookey engines/azookey/models/v3.2-small.gguf engines/azookey/lib/libswiftCore.so engines/azookey/LICENSES/azooKey-MIT.txt" ;;
+	need="engines/azookey/nbime-azookey engines/azookey/models/v3.2-small.gguf engines/azookey/lib/libswiftCore.so engines/azookey/LICENSES/azooKey-MIT.txt engines/azookey/LICENSES/NOTICE.txt engines/azookey/LICENSES/CC-BY-SA-4.0.txt" ;;
 shunti)
 	comment="shuntelligence for Japanese input, an accurate conversion engine"
 	desc="shunti IME's conversion engine with its clean dictionary and the model S9, for the NextBSD desktop's Japanese input. More accurate than Mozc, with more memory. Choose it in Japanese Input after installing."

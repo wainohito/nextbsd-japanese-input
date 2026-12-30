@@ -5,5 +5,5 @@
   Name = "shunti";
   Summary = { en = "Accurate. A small neural model."; ja = "高精度。小さな AI モデル"; };
   Memory = 130;
-  License = "MIT";
+  License = "MIT AND BSD-3-Clause";
 }

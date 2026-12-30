@@ -251,7 +251,7 @@ was. test/switchtest goes through them all.
 
 Engines can also be added, updated and removed in the settings, for one
 user and without an administrator, from a signed list (nbime-engine.sh,
-settings/JICatalog.m; ENGINES.md). No list is published yet.
+settings/JICatalog.m; ENGINES.md).
 
 The server runs under daemon(8), which starts it again 2 s after it
 exits (logs: ~/Library/Logs/NBIME-*.log, pid files in /tmp/nbime-UID).

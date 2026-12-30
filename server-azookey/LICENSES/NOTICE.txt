@@ -1,0 +1,20 @@
+azooKey for NextBSD's Japanese input: what is in this folder
+
+nbime-azookey, the server: MIT License, nbime-azookey-MIT.txt.
+  https://github.com/wainohito/nextbsd-japanese-input
+AzooKeyKanaKanjiConverter and its dictionary, by Miwa / Ensan: MIT License,
+  azooKey-MIT.txt. https://github.com/azooKey/AzooKeyKanaKanjiConverter
+  Changed only to build with the linked llama.cpp on FreeBSD. The Swift
+  packages it uses are under the other *-LICENSE* files here.
+llama.cpp (azooKey's fork, linked in the server), by the ggml authors: MIT
+  License, llama.cpp-MIT.txt. https://github.com/azooKey/llama.cpp
+Zenzai's models, models/v3.2-small.gguf and models/v3.2-xsmall.gguf: these
+  are zenz-v3.2-small-gguf and zenz-v3.2-xsmall-gguf by Miwa Keita, renamed
+  and not changed. Creative Commons Attribution-ShareAlike 4.0
+  International, CC-BY-SA-4.0.txt.
+  https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf
+  https://huggingface.co/Miwa-Keita/zenz-v3.2-xsmall-gguf
+Swift's runtime, Foundation and libdispatch (lib/): Apache License 2.0 with
+  the Runtime Library Exception, Swift-Apache-2.0.txt. https://swift.org
+  lib_FoundationICU has ICU in it: Unicode License, ICU-Unicode.txt.
+  https://icu.unicode.org

@@ -88,4 +88,5 @@ computers (`/usr/local/lib/nbime`):
     catalog.conf      { URL = "https://.../catalog.plist"; }
     catalog.signers   nbime namespaces="nbime-engines" ssh-ed25519 AAAA...
 
-Without them the settings have no such button. No list is published yet.
+Without them the settings have no such button. nbime-common has those in
+`pkg/`: this repository's release `engines`.
