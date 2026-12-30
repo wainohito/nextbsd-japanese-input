@@ -72,6 +72,7 @@ NBIMESettings(void)
     [NSNumber numberWithInteger: NBIMEPunctuationJapanese], @"Punctuation",
     [NSNumber numberWithBool: YES], @"FullWidthSpace",
     [NSNumber numberWithBool: NO], @"StartInJapanese",
+    [NSNumber numberWithBool: NO], @"LiveConversion",
     [NSNumber numberWithBool: YES], @"CommandTap",
     [NSNumber numberWithBool: YES], @"Learning",
     @"ctrl-space", @"ToggleKey",

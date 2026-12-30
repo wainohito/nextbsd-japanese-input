@@ -17,6 +17,8 @@
      FullWidthSpace   BOOL      Space types U+3000 in
                                 Japanese mode               (YES)
      StartInJapanese  BOOL      new apps start in Japanese  (NO)
+     LiveConversion   BOOL      the reading turns into kanji while
+                                it is typed                (NO)
      CommandTap       BOOL      left ⌘ alone: off (英数), right
                                 ⌘ alone: on (かな)             (YES)
      Learning         BOOL      remember the candidates chosen (YES)

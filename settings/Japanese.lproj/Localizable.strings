@@ -87,3 +87,4 @@
 "shunti (accurate)" = "shunti (高精度)";
 "Converts by context with a small neural model." = "小さな AI モデルで文脈に合わせて変換します。";
 "shunti: %@" = "shunti: %@";
+"Live conversion: kanji as you type" = "ライブ変換 (打ちながら漢字に変換する)";

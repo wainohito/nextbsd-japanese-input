@@ -188,6 +188,12 @@ expect(NSString *what, NSString *want)
   [tv setString: @""];
 }
 
+static void
+wait_for(NSTimeInterval t)
+{
+  [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: t]];
+}
+
 /* As NBIMESetTurnedOn tells the apps, from the settings app. */
 static void
 turned_on(BOOL on)
@@ -409,6 +415,120 @@ main(int argc, char **argv)
 	[tv setString: @""];
 	[[NSFileManager defaultManager] removeItemAtPath: learningPath error: NULL];
 	printf("     (first %s, second %s)\n", [first UTF8String], [second UTF8String]);
+      }
+
+      printf("-- live conversion\n");
+      {
+	NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:
+			     @"Library/Preferences/org.nextbsd.NBInputMethod.plist"];
+	NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile: path];
+	void (^live)(BOOL) = ^(BOOL on) {
+	  NSMutableDictionary *m = [NSMutableDictionary dictionaryWithDictionary: saved];
+	  [m setObject: [NSNumber numberWithBool: on] forKey: @"LiveConversion"];
+	  [m writeToFile: path atomically: YES];
+	  [[NSDistributedNotificationCenter defaultCenter]
+	    postNotificationName: @"org.nextbsd.NBInputMethod.settingsChanged"
+			  object: nil userInfo: nil deliverImmediately: YES];
+	  wait_for(0.5);
+	};
+	type(@"nihongo"); wait_for(0.3);
+	check(@"off: kana while typing", segments(), @"(にほんご)");
+	special(0x1b);
+	live(YES);
+	[[tv undoManager] removeAllActions];
+	[tv insertText: @"前"];
+	[[tv undoManager] removeAllActions];
+	type(@"nihongo"); wait_for(0.3);
+	check(@"kanji while typing", segments(), @"前(日本語)");
+	check(@"caret at the end", NSStringFromRange([tv selectedRange]), @"{location=4, length=0}");
+	check(@"records no undo", [[tv undoManager] canUndo] ? @"YES" : @"NO", @"NO");
+	type(@"g");
+	check(@"the next romaji goes after it", segments(), @"前(日本語g)");
+	special(NSDeleteCharacter);
+	special(NSCarriageReturnCharacter);
+	expect(@"Return commits what shows", @"前日本語");
+	wait_for(0.2);
+
+	type(@"nihongo"); special(NSCarriageReturnCharacter);
+	expect(@"Return before the result", @"日本語");
+	type(@"nihongo"); special(NSCarriageReturnCharacter);
+	type(@"a"); wait_for(0.3);
+	check(@"a late result stays out", segments(), @"日本語(あ)");
+	special(0x1b); [tv setString: @""];
+	type(@"nihongo"); special(0x1b); wait_for(0.3);
+	check(@"nor after Escape", segments(), @"");
+
+	type(@"nihongo"); wait_for(0.3); special(0x1b);
+	check(@"Escape: the kana", segments(), @"(にほんご)");
+	type(@"wo"); wait_for(0.3);
+	check(@"which stay", segments(), @"(にほんごを)");
+	special(0x1b);
+	expect(@"Escape again cancels", @"");
+
+	type(@"nihongo"); wait_for(0.3); special(' ');
+	check(@"Space: its segments", segments(), @"[日本語]");
+	special(' ');
+	check(@"another candidate", [segments() isEqualToString: @"[日本語]"] ? @"same" : @"other", @"other");
+	special(0x1b); special(0x1b);
+	check(@"back to the kana", segments(), @"(にほんご)");
+	special(0x1b);
+	expect(@"cancelled", @"");
+
+	type(@"nihongoga"); wait_for(0.3); special(NSDeleteCharacter); wait_for(0.3);
+	check(@"BackSpace takes a kana", segments(), @"(日本語)");
+	special(NSF7FunctionKey);
+	check(@"F7: all of it in katakana", segments(), @"[ニホンゴ]");
+	special(NSCarriageReturnCharacter);
+	expect(@"committed", @"ニホンゴ");
+	type(@"ki"); wait_for(0.3);
+	check(@"one kana stays", segments(), @"(き)");
+	special(0x1b);
+	type(@"sinbun"); wait_for(0.2);
+	special(NSCarriageReturnCharacter);
+	expect(@"the last n", @"新聞");
+	type(@"nihongotoNextBSD");
+	check(@"a word in capitals as typed", segments(), @"(日本語とNextBSD)");
+	special(NSCarriageReturnCharacter);
+	expect(@"committed", @"日本語とNextBSD");
+	check(@"nothing learned", [NSData dataWithContentsOfFile: learningPath] ? @"YES" : @"NO", @"NO");
+
+	/* A long text, 12 keys a second and as fast as it goes. */
+	NSString *text = @"watasihakyounoasahayakuokitedensyaninottekaisyaniikimasitaga"
+	  @"totyuudeamegahuttekitanodekasawokaimasita.gogokarakyakusakini"
+	  @"dekakeruyoteidesugazikangatarirukadoukasukosisinnpaisiteimasu.";
+	for (int fast = 0; fast < 2; fast++)
+	  {
+	    NSTimeInterval longest = 0, total = 0;
+	    NSMutableSet *starts = [NSMutableSet set];
+	    for (NSUInteger i = 0; i < [text length]; i++)
+	      {
+		NSDate *t0 = [NSDate date];
+		type([text substringWithRange: NSMakeRange(i, 1)]);
+		NSTimeInterval d = -[t0 timeIntervalSinceNow];
+		total += d;
+		longest = MAX(longest, d);
+		wait_for(fast ? 0.001 : 0.08);
+		if (i > 120)
+		  [starts addObject: [[tv string] substringToIndex: 10]];
+	      }
+	    NSDate *t0 = [NSDate date];
+	    special(NSCarriageReturnCharacter);
+	    printf("     %s: %.1f ms a key, longest %.1f ms, Return %.1f ms\n     %s\n", fast ? "fast" : "12 keys/s",
+		   total * 1000 / [text length], longest * 1000, -[t0 timeIntervalSinceNow] * 1000,
+		   [[tv string] UTF8String]);
+	    check(@"no key waits", longest < 0.05 ? @"YES" : @"NO", @"YES");
+	    check(@"the start doesn't change late", [starts count] == 1 ? @"YES" : @"NO", @"YES");
+	    check(@"converted to the end", [[tv string] hasSuffix: @"心配しています。"] ? @"YES" : @"NO", @"YES");
+	    [tv setString: @""];
+	  }
+	if (saved != nil)
+	  [saved writeToFile: path atomically: YES];
+	else
+	  [[NSFileManager defaultManager] removeItemAtPath: path error: NULL];
+	[[NSDistributedNotificationCenter defaultCenter]
+	  postNotificationName: @"org.nextbsd.NBInputMethod.settingsChanged"
+			object: nil userInfo: nil deliverImmediately: YES];
+	wait_for(0.5);
       }
 
       printf("-- password field\n");

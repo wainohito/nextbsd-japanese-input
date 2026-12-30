@@ -52,9 +52,12 @@ static BOOL
 start_servers(void)
 {
   static NSDate *last;
-  if (last != nil && -[last timeIntervalSinceNow] < 30)
-    return NO;
-  last = [NSDate date];
+  @synchronized ([NBEngineClient class])	/* live conversion's thread too */
+    {
+      if (last != nil && -[last timeIntervalSinceNow] < 30)
+	return NO;
+      last = [NSDate date];
+    }
   NSString *script = [NBIMEProgramDir() stringByAppendingPathComponent:
 					  @"bin/nbime-start.sh"];
   if (![[NSFileManager defaultManager] isExecutableFileAtPath: script])

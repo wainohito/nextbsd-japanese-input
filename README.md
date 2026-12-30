@@ -260,6 +260,13 @@ An app's own `NBIMEngine` default overrides Engine (the tests use it).
 The mode (あ / A) is per app. `defaults write TextEdit NBIMDebug YES` logs
 to ~/Library/Logs/NBInputMethod.log.
 
+Live conversion (LiveConversion, off unless chosen) shows the reading
+converted while it is typed. The engine is asked from a thread of its own
+(NBLiveConverter), for the newest reading only, so no key waits. Segments
+more than 30 characters back stay as they are. Return commits what shows,
+Space goes on to the segments, Escape gives the kana back. Nothing is
+learned from it.
+
 Learning is the IME's own, for every engine: the candidate chosen for a
 segment reading (when it wasn't the first offered) is kept in
 ~/Library/NBIME/learning.plist, at most 5000 readings. The user dictionary

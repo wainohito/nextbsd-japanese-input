@@ -14,6 +14,7 @@ NBInputMethod_OBJC_FILES = \
 	NBEngineClient.m \
 	NBCandidatePanel.m \
 	NBLearning.m \
+	NBLiveConverter.m \
 	Shared.m
 
 NBInputMethod_PRINCIPAL_CLASS = NBIMLoader

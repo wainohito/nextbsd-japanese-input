@@ -537,6 +537,12 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
   y += JIButtonHeight + JIRowGap + 4;
 
   [self _button: NSMakeRect(0, y, width, JISwitchHeight) type: NSSwitchButton
+	  title: NBIMEString(@"Live conversion: kanji as you type")
+	  state: [[s objectForKey: @"LiveConversion"] boolValue]
+	 action: @selector(toggleLiveConversion:) in: v];
+  y += JISwitchHeight;
+
+  [self _button: NSMakeRect(0, y, width, JISwitchHeight) type: NSSwitchButton
 	  title: NBIMEString(@"Start new apps in Japanese")
 	  state: [[s objectForKey: @"StartInJapanese"] boolValue]
 	 action: @selector(toggleStartInJapanese:) in: v];
@@ -684,6 +690,11 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
 - (void) chooseSpace: (id)sender
 {
   NBIMESetSetting(@"FullWidthSpace", [NSNumber numberWithBool: [sender indexOfSelectedItem] == 0]);
+}
+
+- (void) toggleLiveConversion: (id)sender
+{
+  NBIMESetSetting(@"LiveConversion", [NSNumber numberWithBool: [sender state] == NSOnState]);
 }
 
 - (void) toggleStartInJapanese: (id)sender

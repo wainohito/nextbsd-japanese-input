@@ -4,6 +4,7 @@
 #import "NBCandidatePanel.h"
 #import "NBIMEShared.h"
 #import "NBLearning.h"
+#import "NBLiveConverter.h"
 
 NSString * const NBInputMethodStateNotification = @"org.nextbsd.NBInputMethod.state";
 static NSString * const NBEngineChangeRequest = @"org.nextbsd.NBInputMethod.setEngine";
@@ -11,6 +12,9 @@ static NSString * const NBModeChangeRequest = @"org.nextbsd.NBInputMethod.setEna
 static NSString * const NBStateQuery = @"org.nextbsd.NBInputMethod.query";
 
 #define LEFT_CONTEXT_LENGTH 40
+/* Live conversion: the segments this far before the end of the reading
+   stay as they are, so a long text costs no more and doesn't flicker. */
+#define LIVE_WINDOW 30
 
 typedef enum { NBIdle, NBComposing, NBConverting } NBState;
 
@@ -62,6 +66,14 @@ nblog(NSString *fmt, ...)
   BOOL _showList;		/* the candidate list is open */
   NBForm _lastForm;		/* for F9/F10 case cycling */
   NSInteger _formStep;
+
+  /* Live conversion (LiveConversion): the reading is shown converted
+     while it is typed. _state stays NBComposing. */
+  BOOL _live;
+  BOOL _liveOff;		/* Escape: this composition is in kana */
+  NSMutableArray *_liveSegments;	/* for the first part of the reading */
+  NSUInteger _composition;	/* tells a late result from another's */
+  NBLiveConverter *_liveConverter;
 
   id _target;			/* the text client we compose for */
   NSString *_context;		/* text before the composition */
@@ -153,6 +165,7 @@ nblog(NSString *fmt, ...)
   [NBRomaji setComma: NBIMEPunctuationComma(p) period: NBIMEPunctuationPeriod(p)];
   _fullWidthSpace = [[s objectForKey: @"FullWidthSpace"] boolValue];
   _toggleKey = [[s objectForKey: @"ToggleKey"] copy];
+  _live = [[s objectForKey: @"LiveConversion"] boolValue];
 }
 - (NSString *) engine { return _engineName; }
 
@@ -250,6 +263,8 @@ nblog(NSString *fmt, ...)
   [self _commitAll];
   _engineName = [engine copy];
   _client = [[NBEngineClient alloc] initWithEngine: _engineName];
+  [_liveConverter stop];
+  _liveConverter = nil;
   nblog(@"engine %@", _engineName);
   [self _postState];
 }
@@ -441,7 +456,7 @@ nblog(NSString *fmt, ...)
   if (_state == NBComposing)
     {
       [as appendAttributedString: [[NSAttributedString alloc]
-				    initWithString: [_romaji displayString]
+				    initWithString: [self _composingString]
 					attributes: [self _attrs: NO segment: -1]]];
       caret = [as length];
       listAt = 0;
@@ -507,6 +522,9 @@ nblog(NSString *fmt, ...)
   _inline = NO;
   _marked = NO;
   _alphaRun = NO;
+  _liveOff = NO;
+  _liveSegments = nil;
+  _composition++;
   _markedRange = NSMakeRange(NSNotFound, 0);
   _typingAttributes = nil;
   [[NBCandidatePanel sharedPanel] hidePanel];
@@ -555,8 +573,8 @@ nblog(NSString *fmt, ...)
     [self _commitConversion];
   else if (_state == NBComposing)
     {
-      [_romaji flush];
-      [self _commitString: [_romaji kana]];
+      [self _finishReading];
+      [self _commitString: [self _composingString]];
     }
 }
 
@@ -574,6 +592,169 @@ nblog(NSString *fmt, ...)
   _lastForm = NBFormNone;
   _state = NBComposing;
   [self _refresh];
+}
+
+/* ------------------------------------------------------------------ */
+/* Live conversion                                                     */
+
+static NSUInteger
+reading_length(NSArray *segs)
+{
+  NSUInteger n = 0;
+  for (NBSegment *s in segs)
+    n += [[s reading] length];
+  return n;
+}
+
+/* What shows while composing: the part converted so far, then the rest
+   of the reading. */
+- (NSString *) _composingString
+{
+  NSString *all = [_romaji displayString];
+  if ([_liveSegments count] == 0 || _liveOff)
+    return all;
+  NSUInteger covered = reading_length(_liveSegments);
+  NSMutableString *s = [NSMutableString string];
+  for (NBSegment *seg in _liveSegments)
+    /* One kana at the end is most often the start of a word. */
+    [s appendString: (seg == [_liveSegments lastObject] && [[seg reading] length] == 1
+		      && covered == [[_romaji kana] length]) ? [seg reading] : [seg text]];
+  [s appendString: [all substringFromIndex: covered]];
+  return s;
+}
+
+/* Not for text typed as it is (a word begun with a capital letter): what
+   was converted before it stays. */
+- (BOOL) _liveNow
+{
+  return _live && !_liveOff && !_alphaRun && _state == NBComposing;
+}
+
+/* Drops the segments the reading no longer begins with. */
+- (void) _trimLive
+{
+  NSString *kana = [_romaji kana];
+  NSUInteger at = 0, n = 0;
+  for (NBSegment *s in _liveSegments)
+    {
+      NSUInteger len = [[s reading] length];
+      if (at + len > [kana length]
+	  || ![[kana substringWithRange: NSMakeRange(at, len)] isEqualToString: [s reading]])
+	break;
+      at += len;
+      n++;
+    }
+  if (n < [_liveSegments count])
+    [_liveSegments removeObjectsInRange: NSMakeRange(n, [_liveSegments count] - n)];
+}
+
+/* What to convert now, or nil when the reading is converted already. */
+- (NSDictionary *) _liveRequest
+{
+  [self _trimLive];
+  NSString *kana = [_romaji kana];
+  if ([kana length] < 2)
+    {
+      _liveSegments = nil;
+      return nil;
+    }
+  if (reading_length(_liveSegments) == [kana length])
+    return nil;
+  NSUInteger at = 0;
+  NSMutableString *before = [NSMutableString stringWithString: _context ? _context : @""];
+  for (NBSegment *s in _liveSegments)
+    {
+      NSUInteger end = at + [[s reading] length];
+      if (end + LIVE_WINDOW > [kana length])
+	break;
+      at = end;
+      [before appendString: [s text]];
+    }
+  NSString *ctx = [before length] > LEFT_CONTEXT_LENGTH
+    ? [before substringFromIndex: [before length] - LEFT_CONTEXT_LENGTH] : before;
+  return [NSDictionary dictionaryWithObjectsAndKeys:
+    [kana substringFromIndex: at], @"Kana", [kana substringToIndex: at], @"Prefix",
+    ctx, @"Context", [NSNumber numberWithUnsignedInteger: _composition], @"Composition", nil];
+}
+
+/* The reading changed. */
+- (void) _updateLive
+{
+  if (![self _liveNow])
+    {
+      [self _trimLive];
+      return;
+    }
+  NSDictionary *request = [self _liveRequest];
+  if (request == nil)
+    return;
+  if (_liveConverter == nil)
+    _liveConverter = [[NBLiveConverter alloc] initWithEngine: _engineName target: self
+						      action: @selector(_liveResult:)];
+  [_liveConverter convert: request];
+}
+
+/* Puts a result in place; NO when it doesn't fit what is there now. */
+- (BOOL) _takeLive: (NSArray *)segs after: (NSString *)prefix kana: (NSString *)kana
+{
+  if (![[_romaji kana] hasPrefix: [prefix stringByAppendingString: kana]])
+    return NO;
+  NSUInteger at = 0, n = 0;
+  for (NBSegment *s in _liveSegments)
+    {
+      if (at >= [prefix length])
+	break;
+      at += [[s reading] length];
+      n++;
+    }
+  if (at != [prefix length] || reading_length(segs) != [kana length])
+    return NO;
+  [self _applyLearned: segs];
+  NSMutableArray *all = [NSMutableArray arrayWithArray:
+    n > 0 ? [_liveSegments subarrayWithRange: NSMakeRange(0, n)] : [NSArray array]];
+  [all addObjectsFromArray: segs];
+  _liveSegments = all;
+  return YES;
+}
+
+- (void) _liveResult: (NSDictionary *)r
+{
+  NSArray *segs = [r objectForKey: @"Segments"];
+  if ([segs count] == 0 || ![self _liveNow]
+      || [[r objectForKey: @"Composition"] unsignedIntegerValue] != _composition)
+    return;
+  /* An older one than what is shown (converted at once meanwhile). */
+  NSString *kana = [r objectForKey: @"Kana"], *prefix = [r objectForKey: @"Prefix"];
+  if ([prefix length] + [kana length] <= reading_length(_liveSegments))
+    return;
+  if ([self _takeLive: segs after: prefix kana: kana])
+    {
+      nblog(@"live \"%@\"", [self _composingString]);
+      [self _refresh];
+    }
+  else
+    [self _updateLive];
+}
+
+/* Before the reading is committed or converted: the last romaji, and the
+   conversion of what was typed since the last result. */
+- (void) _finishReading
+{
+  [_romaji flush];
+  if (![self _liveNow])
+    {
+      [self _trimLive];
+      return;
+    }
+  NSDictionary *request = [self _liveRequest];
+  if (request == nil)
+    return;
+  NSArray *segs = [_client segmentsForKana: [request objectForKey: @"Kana"]
+			       leftContext: [request objectForKey: @"Context"]
+			      fixedLengths: [NSArray array]];
+  if ([segs count] > 0)
+    [self _takeLive: segs after: [request objectForKey: @"Prefix"]
+	       kana: [request objectForKey: @"Kana"]];
 }
 
 /* ------------------------------------------------------------------ */
@@ -614,7 +795,16 @@ fallback_segment(NSString *reading)
 	-[t0 timeIntervalSinceNow] * 1000);
   if ([segs count] == 0)
     segs = [NSArray arrayWithObject: fallback_segment(kana)];
-  /* What the user chose for a reading before comes first. */
+  [self _applyLearned: segs];
+  NSMutableArray *all = [NSMutableArray arrayWithArray:
+				  [_segments subarrayWithRange: NSMakeRange(0, from)]];
+  [all addObjectsFromArray: segs];
+  _segments = all;
+}
+
+/* What the user chose for a reading before comes first. */
+- (void) _applyLearned: (NSArray *)segs
+{
   for (NBSegment *seg in segs)
     {
       NSString *learned = [[NBLearning sharedLearning] wordForReading: [seg reading]];
@@ -626,23 +816,27 @@ fallback_segment(NSString *reading)
       [seg setIndex: 0];
       nblog(@"learned: %@ -> %@", [seg reading], learned);
     }
-  NSMutableArray *all = [NSMutableArray arrayWithArray:
-				  [_segments subarrayWithRange: NSMakeRange(0, from)]];
-  [all addObjectsFromArray: segs];
-  _segments = all;
 }
 
 - (void) _convert
 {
-  [_romaji flush];
+  [self _finishReading];
   NSString *kana = [_romaji kana];
   if ([kana length] == 0)
     {
       [self _cancel];
       return;
     }
-  _segments = [NSMutableArray array];
-  [self _segmentFrom: 0 kana: kana firstLength: 0];
+  /* Live conversion's, as they are on screen, when they are for all of
+     it. */
+  if ([self _liveNow] && [_liveSegments count] > 0
+      && reading_length(_liveSegments) == [kana length])
+    _segments = [_liveSegments mutableCopy];
+  else
+    {
+      _segments = [NSMutableArray array];
+      [self _segmentFrom: 0 kana: kana firstLength: 0];
+    }
   _focus = 0;
   _showList = NO;
   _lastForm = NBFormNone;
@@ -783,8 +977,12 @@ form_for_key(unichar c, BOOL ctrl)
    on, the characters themselves. */
 - (void) _type: (unichar)t
 {
-  if (t >= 'A' && t <= 'Z')
-    _alphaRun = YES;
+  if (t >= 'A' && t <= 'Z' && !_alphaRun)
+    {
+      if (![_romaji isEmpty])
+	[self _finishReading];	/* it won't be converted after this */
+      _alphaRun = YES;
+    }
   if (_alphaRun)
     [_romaji appendLiteral: t];
   else
@@ -932,7 +1130,10 @@ is_password_client(id client)
 		[self _refresh];
 	      }
 	    else
-	      [self _backToReading];
+	      {
+		_liveOff = YES;		/* the reading, in kana */
+		[self _backToReading];
+	      }
 	    return YES;
 	  }
 	if (c == NSDeleteCharacter || c == NSBackspaceCharacter)
@@ -959,6 +1160,7 @@ is_password_client(id client)
 	    [self _commitConversion];
 	    [self _beginWithClient: client];
 	    [self _type: t];
+	    [self _updateLive];
 	    [self _refresh];
 	    return YES;
 	  }
@@ -970,6 +1172,7 @@ is_password_client(id client)
       if (is_typing_char(t))
 	{
 	  [self _type: t];
+	  [self _updateLive];
 	  [self _refresh];
 	  return YES;
 	}
@@ -981,8 +1184,8 @@ is_password_client(id client)
 	}
       if (c == NSCarriageReturnCharacter || c == NSEnterCharacter)
 	{
-	  [_romaji flush];
-	  [self _commitString: [_romaji kana]];
+	  [self _finishReading];
+	  [self _commitString: [self _composingString]];
 	  return YES;
 	}
       if (c == NSDeleteCharacter || c == NSBackspaceCharacter)
@@ -991,11 +1194,21 @@ is_password_client(id client)
 	  if ([_romaji isEmpty])
 	    [self _cancel];
 	  else
-	    [self _refresh];
+	    {
+	      [self _updateLive];
+	      [self _refresh];
+	    }
 	  return YES;
 	}
       if (c == 0x1b)
 	{
+	  /* Converted while typing: the kana first. */
+	  if (![[self _composingString] isEqualToString: [_romaji displayString]])
+	    {
+	      _liveOff = YES;
+	      [self _refresh];
+	      return YES;
+	    }
 	  [self _cancel];
 	  return YES;
 	}
