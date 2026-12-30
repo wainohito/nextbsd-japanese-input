@@ -8,7 +8,7 @@
 #pragma GCC visibility push(hidden)
 
 /* The settings: the defaults domain org.nextbsd.NBInputMethod.
-     Engine           NSString  mozc | azookey              (mozc)
+     Engine           NSString  mozc | azookey | shunti     (mozc)
                                 (NBIMESettings gives one that is
                                 installed; anthy, before, is mozc)
      Zenzai           BOOL      Zenzai on in azooKey        (YES)
@@ -97,7 +97,9 @@ NSString *NBIMEProgramDir(void);
 /* NO when none of them has it. The desktop ships without the engines; then
    the IME leaves every app alone and the Dock shows no extra. */
 BOOL NBIMEEnginesInstalled(void);
-/* One engine (mozc, azookey) is there: each is a package of its own. */
+/* The engines there can be (mozc, azookey, shunti), the first choice first;
+   and one of them is there: each is a package of its own. */
+NSArray *NBIMEEngines(void);
 BOOL NBIMEEngineInstalled(NSString *engine);
 
 /* Runs NBIMEProgramDir()/bin/nbime-start.sh [arg] (nil: start what isn't
@@ -110,7 +112,7 @@ BOOL NBIMEDockExtraShown(void);
 void NBIMESetDockExtraShown(BOOL shown);
 
 /* The user dictionary: ~/Library/NBIME/userdict.tsv, one word a line,
-   reading (hiragana) TAB word TAB kind (名詞, 人名, 地名). Both engine
+   reading (hiragana) TAB word TAB kind (名詞, 人名, 地名). The engine
    servers read it when they start and on USERDICT (PROTOCOL.md). */
 NSArray *NBIMEUserDictKinds(void);
 /* Dictionaries with Reading, Word and Kind, in file order. */
@@ -118,7 +120,7 @@ NSArray *NBIMEUserDictEntries(void);
 /* Writes them and tells the running servers. */
 BOOL NBIMESetUserDictEntries(NSArray *entries);
 
-/* Learning (the IME's, for both engines): ~/Library/NBIME/learning.plist. */
+/* Learning (the IME's, for every engine): ~/Library/NBIME/learning.plist. */
 NSString *NBIMELearningPath(void);
 void NBIMEResetLearning(void);
 

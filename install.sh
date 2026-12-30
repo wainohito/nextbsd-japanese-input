@@ -20,6 +20,11 @@ install -m 755 server-mozc/nbime-mozc "$N/"
 mkdir -p "$N/../engines"
 rm -rf "$N/../engines/mozc"
 cp -R server-mozc/mozc "$N/../engines/mozc"
+if [ -x server-shunti/nbime-shunti ]; then
+	install -m 755 server-shunti/nbime-shunti "$N/"
+	rm -rf "$N/../engines/shunti"
+	cp -R server-shunti/shunti "$N/../engines/shunti"
+fi
 P=server-azookey/.build/out/Products/Release-freebsd-x86_64
 [ -x $P/nbime-azookey ] && install -m 755 $P/nbime-azookey "$N/"
 # azooKey finds its dictionary in resource bundles beside the binary.

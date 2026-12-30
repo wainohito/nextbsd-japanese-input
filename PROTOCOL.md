@@ -26,7 +26,7 @@ may send several requests on one connection.
 
 `left-context` is the text before the caret (up to ~40 characters, may be
 empty). Mozc gets it as the text before the caret; azooKey passes it to
-Zenzai. Candidates are whole-reading conversions, best first.
+Zenzai, and shunti gives it to its model. Candidates are whole-reading conversions, best first.
 
 ## SEGMENT (v1)
 
@@ -39,7 +39,7 @@ Splits the reading into bunsetsu. `fixed` is a comma-separated list of
 lengths (characters) the first segments must have, possibly empty; the
 engine splits the rest. Each line gives the segment's reading (hiragana)
 and its candidates, best first. An engine may give only the best one
-(azooKey); the client then asks CANDIDATES when the user wants the list.
+(azooKey, shunti); the client then asks CANDIDATES when the user wants the list.
 
 ## CANDIDATES (v1)
 

@@ -8,6 +8,11 @@ server-mozc/mozc/
 server-mozc/*.pkg
 server-mozc/*.part
 server-mozc/unpack.*
+server-shunti/nbime-shunti
+server-shunti/engine/
+server-shunti/shunti/
+server-shunti/dist/
+server-shunti/unpack.*
 # fetch-upstream.sh
 terminal/src/
 terminal/upstream/

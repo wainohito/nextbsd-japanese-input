@@ -84,3 +84,6 @@
 "No conversion engine is installed. Install the nbime-mozc package and log in again." = "No conversion engine is installed. Install the nbime-mozc package and log in again.";
 "Use Japanese input" = "Use Japanese input";
 "Only for you. Apps start using it when they next open." = "Only for you. Apps start using it when they next open.";
+"shunti (accurate)" = "shunti (accurate)";
+"Converts by context with a small neural model." = "Converts by context with a small neural model.";
+"shunti: %@" = "shunti: %@";

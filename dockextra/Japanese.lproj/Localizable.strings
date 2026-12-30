@@ -24,3 +24,5 @@
 "none" = "なし";
 "Mozc (standard)" = "Mozc (標準)";
 "Mozc (standard) - stopped" = "Mozc (標準) - 停止中";
+"shunti (accurate)" = "shunti (高精度)";
+"shunti (accurate) - stopped" = "shunti (高精度) - 停止中";

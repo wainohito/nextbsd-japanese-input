@@ -10,7 +10,7 @@ method (`frontend`), its Dock extra and its settings app. With
 `GNUSTEP_INSTALLATION_DOMAIN=SYSTEM` they go to `/System`, which is how
 nextbsd-desktop builds them. The conversion engines are packages of their
 own (`pkg/make-engines-pkg.sh`), in `/usr/local/lib/nbime`: nbime-mozc, the
-standard one, and nbime-azookey, which can be added.
+standard one, and nbime-azookey and nbime-shunti, which can be added.
 
 Without the engines, the input method changes nothing in any app and the
 Dock shows no extra. It never runs in root's processes (the login window),
@@ -24,7 +24,7 @@ an engine or learned.
 - **NBInputMethod.bundle**：GNUstep のアプリ（TextEdit、Workspace など）で日本語を入力します。アプリにもライブラリにも手を入れずに、GSAppKitUserBundles で読み込まれます。使うかどうかはユーザごとで、設定のアプリの「日本語入力を使う」で切り替えます。使わないユーザのアプリには読み込まれず、変換サーバも Dock のタイルも動きません。
 - **JapaneseInput.dockextra**：Dock の入力のタイルです。前面のアプリの入力モード（あ／A）を表示します。クリックするとパネル、右クリックするとメニューが出て、モードと変換エンジンを切り替えます。
 - **JapaneseInput.app**：設定のアプリです（変換、入力、辞書と学習）。
-- **変換サーバ**：nbime-mozc（[Mozc](https://github.com/google/mozc)。標準。速くて軽い）と nbime-azookey（[azooKey](https://github.com/azooKey/AzooKeyKanaKanjiConverter) と Zenzai。賢い。なくてもかまいません）。どちらも別のプロセスで動きます。
+- **変換サーバ**：nbime-mozc（[Mozc](https://github.com/google/mozc)。標準。速くて軽い）と nbime-azookey（[azooKey](https://github.com/azooKey/AzooKeyKanaKanjiConverter) と Zenzai。賢い。なくてもかまいません）と nbime-shunti（[shuntelligence](https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/releases/tag/shuntelligence-open-v2)。小さな AI モデルで高精度。なくてもかまいません）。どれも別のプロセスで動きます。
 - **Browser.app と Terminal.app**：NextBSD の WebKit（GNUstep の層）と Terminal に、入力メソッドを受け取る変更を加えたものです（`webkit-gnustep/`、`terminal/`）。変更はパッチの形で置いてあり、NextBSD に提案する予定です（[nextbsd/nextbsd#903](https://github.com/nextbsd/nextbsd/issues/903)）。
 
 ### キー
@@ -72,7 +72,7 @@ pkg/make-input-pkg.sh 出力先         # ./install.sh のあとで
 
 Japanese input for the [NextBSD](https://github.com/nextbsd) desktop
 (its WindowServer and GNUstep back end): an input method for GNUstep
-apps, a Dock extra, a settings app, and two conversion engines. Web pages
+apps, a Dock extra, a settings app, and three conversion engines. Web pages
 in Browser.app and Terminal.app take it with the patches in
 `webkit-gnustep/` and `terminal/`, proposed in
 [nextbsd/nextbsd#903](https://github.com/nextbsd/nextbsd/issues/903).
@@ -95,6 +95,7 @@ in Browser.app and Terminal.app take it with the patches in
    ▼
  engine servers, one process each (/tmp/nbime-<uid>/<engine>.sock)
    nbime-mozc      C, drives a mozc_server of its own          ~5 ms, ~30 MB
+   nbime-shunti    C++, shuntelligence                         ~12 ms, ~130 MB
    nbime-azookey   Swift, AzooKeyKanaKanjiConverter + Zenzai   ~50 ms, ~150 MB
 
  state ──► NSDistributedNotificationCenter "org.nextbsd.NBInputMethod.state"
@@ -251,7 +252,7 @@ also live in /Local/Library/NBIME for every user. NBIMEProgramDir() picks
 ### Settings
 
 All in the defaults domain `org.nextbsd.NBInputMethod`, shared by every
-app (shared/NBIMEShared.h lists them): Engine (mozc | azookey), Zenzai,
+app (shared/NBIMEShared.h lists them): Engine (mozc | azookey | shunti), Zenzai,
 ZenzaiModel (small | xsmall), Punctuation, FullWidthSpace,
 StartInJapanese, CommandTap, Learning, ToggleKey, ExcludedApps. A change
 posts `org.nextbsd.NBInputMethod.settingsChanged`; apps apply it at once.
@@ -259,7 +260,7 @@ An app's own `NBIMEngine` default overrides Engine (the tests use it).
 The mode (あ / A) is per app. `defaults write TextEdit NBIMDebug YES` logs
 to ~/Library/Logs/NBInputMethod.log.
 
-Learning is the IME's own, for both engines: the candidate chosen for a
+Learning is the IME's own, for every engine: the candidate chosen for a
 segment reading (when it wasn't the first offered) is kept in
 ~/Library/NBIME/learning.plist, at most 5000 readings. The user dictionary
 (~/Library/NBIME/userdict.tsv) goes into the engines (USERDICT,
@@ -294,9 +295,21 @@ lengths. Mozc keeps no history: learning is the IME's (above).
 get-mozc.sh takes mozc_server from FreeBSD's ja-mozc-server package
 (amd64 and arm64), checked by its SHA-256; it runs on NextBSD as it is.
 
-Engine is mozc unless azookey is chosen. An engine that isn't installed
+Engine is mozc unless azookey or shunti is chosen. An engine that isn't installed
 gives way to the one that is, and anthy, the engine before Mozc, counts as
 mozc.
+
+### The shunti server
+
+    server-shunti/get-shunti.sh && make -C server-shunti && make -C server-shunti check
+
+get-shunti.sh fetches shuntelligence Open v2 (the engine's source, the clean
+dictionary and the model S9, each with a pinned SHA-256); nothing in it is
+changed. The engine is C++ with no libraries, so nbime-shunti needs only the
+base system. `check` compares the engine's output with its author's.
+nbime-shunti puts the engine's words together into bunsetsu, and gives it the
+user dictionary. The engine's typo correction is off. The model and the
+dictionary can't be rebuilt from source. It has been run on amd64 only.
 
 ### The azooKey server
 
@@ -336,4 +349,5 @@ This is not an official NextBSD project.
 MIT (LICENSE), except the patches in `terminal/` and `webkit-gnustep/`,
 which are under the licenses of the projects they change (apps-terminal:
 GPL; WebKit). The engines are their own projects: Mozc (BSD 3-Clause;
-its dictionary under NAIST's license), AzooKeyKanaKanjiConverter (MIT), the zenz models (CC BY-SA 4.0).
+its dictionary under NAIST's license), AzooKeyKanaKanjiConverter (MIT),
+shuntelligence (MIT; its clean dictionary also under Mozc's licenses), the zenz models (CC BY-SA 4.0).

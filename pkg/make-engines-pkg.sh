@@ -1,6 +1,7 @@
 #!/bin/sh
 # make-engines-pkg.sh mozc OUTDIR
 # make-engines-pkg.sh azookey OUTDIR NBIMEDIR
+# make-engines-pkg.sh shunti OUTDIR
 #
 # Packages a conversion engine alone, for a NextBSD desktop that has the
 # GNUstep parts (nextbsd-desktop builds them from this repository):
@@ -9,6 +10,8 @@
 #   nbime-azookey   azooKey with Zenzai, beside it. NBIMEDIR is an NBIME
 #                   folder with azooKey in it (~/Library/NBIME after
 #                   install.sh, or NextBSD-ja-input's).
+#   nbime-shunti    shuntelligence, beside it. Run server-shunti/get-shunti.sh
+#                   and build server-shunti first.
 #
 # ARCH=arm64 marks the package for arm64, when its programs were built for
 # it on another machine (get-mozc.sh arm64).
@@ -44,7 +47,16 @@ azookey)
 	( cd "$src" && tar cf - --exclude 'libanthy*' --exclude 'anthy*' --exclude README \
 	    bin/nbime-azookey bin/*.bundle lib engines/azookey/models LICENSES ) | tar xf - -C "$D"
 	need="bin/nbime-azookey engines/azookey/models/v3.2-small.gguf lib/libswiftCore.so LICENSES/azooKey-MIT.txt" ;;
-*)	echo "usage: make-engines-pkg.sh mozc OUTDIR | azookey OUTDIR NBIMEDIR" >&2; exit 2 ;;
+shunti)
+	comment="shuntelligence for Japanese input, an accurate conversion engine"
+	desc="shunti IME's conversion engine with its clean dictionary and the model S9, for the NextBSD desktop's Japanese input. More accurate than Mozc, with more memory. Choose it in Japanese Input after installing."
+	licenses=$dst/engines/shunti/LICENSES
+	deps="deps: { nbime-mozc: { origin: \"japanese/nbime-mozc\", version: \"$ver\" } }"
+	install -m 755 "$here/server-shunti/nbime-shunti" "$D/bin/"
+	cp -R "$here/server-shunti/shunti" "$D/engines/shunti"
+	cp "$here/LICENSE" "$D/engines/shunti/LICENSES/nbime-shunti-MIT.txt"
+	need="bin/nbime-shunti engines/shunti/kkc_lex_clean.bin engines/shunti/kkc_variants_clean.tsv engines/shunti/S9.bin engines/shunti/LICENSES/shuntelligence-open.txt" ;;
+*)	echo "usage: make-engines-pkg.sh mozc|shunti OUTDIR | azookey OUTDIR NBIMEDIR" >&2; exit 2 ;;
 esac
 for f in $need; do
 	[ -s "$D/$f" ] || { echo "missing: $f" >&2; exit 1; }

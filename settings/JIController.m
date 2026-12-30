@@ -222,9 +222,9 @@ JIGroupInnerWidth(void)
 /* ------------------------------------------------------------------ */
 /* State                                                               */
 
-- (NSString *) _mozcState
+- (NSString *) _stateOf: (NSString *)engine
 {
-  return NBIMEEngineRequest(@"mozc", @"PING") ? NBIMEString(@"running") : NBIMEString(@"stopped");
+  return NBIMEEngineRequest(engine, @"PING") ? NBIMEString(@"running") : NBIMEString(@"stopped");
 }
 
 - (NSString *) _azookeyState
@@ -250,8 +250,9 @@ model_installed(NSString *model)
 /* Rebuilds the window when anything it shows has changed. */
 - (void) _reload
 {
-  NSString *state = [NSString stringWithFormat: @"%@\n%@\n%@\n%d %d",
-			      NBIMESettings(), [self _mozcState], [self _azookeyState],
+  NSString *state = [NSString stringWithFormat: @"%@\n%@\n%@\n%@\n%d %d",
+			      NBIMESettings(), [self _stateOf: @"mozc"], [self _azookeyState],
+			      [self _stateOf: @"shunti"],
 			      (int)NBIMEDockExtraShown(), (int)NBIMETurnedOn()];
   if ([state isEqualToString: _shown])
     return;
@@ -405,15 +406,18 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
       return none;
     }
   NSDictionary *s = NBIMESettings();
-  BOOL azookey = [[s objectForKey: @"Engine"] isEqualToString: @"azookey"];
+  NSString *engine = [s objectForKey: @"Engine"];
+  BOOL azookey = [engine isEqualToString: @"azookey"];
   BOOL zenzai = [[s objectForKey: @"Zenzai"] boolValue];
   JIFlippedView *v = [[JIFlippedView alloc] initWithFrame: NSMakeRect(0, 0, width, 100)];
   CGFloat y = 0, x2 = JIIndent;
   BOOL haveMozc = NBIMEEngineInstalled(@"mozc");
   BOOL haveAzooKey = NBIMEEngineInstalled(@"azookey");
+  BOOL haveShunti = NBIMEEngineInstalled(@"shunti");
 
   [[self _button: NSMakeRect(0, y, width, JISwitchHeight) type: NSRadioButton
-	   title: NBIMEString(@"Mozc (standard)") state: !azookey action: @selector(chooseMozc:) in: v]
+	   title: NBIMEString(@"Mozc (standard)") state: [engine isEqualToString: @"mozc"]
+	  action: @selector(chooseMozc:) in: v]
     setEnabled: haveMozc];
   y += JILine;
   y += add_note(v, x2, y, width - x2, haveMozc ? NBIMEString(@"Fast and light.")
@@ -458,9 +462,20 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
       y += JIButtonHeight + JIRowGap + 4;
     }
 
+  /* Offered where it is installed. */
+  if (haveShunti)
+    {
+      [self _button: NSMakeRect(0, y, width, JISwitchHeight) type: NSRadioButton
+	      title: NBIMEString(@"shunti (accurate)") state: [engine isEqualToString: @"shunti"]
+	     action: @selector(chooseShunti:) in: v];
+      y += JILine;
+      y += add_note(v, x2, y, width - x2, NBIMEString(@"Converts by context with a small neural model."))
+	+ JIRowGap + 4;
+    }
+
   /* The servers. */
   [v addSubview: JILabel(NSMakeRect(0, y, width - JIButtonWidth - 8, 18),
-			 [NSString stringWithFormat: NBIMEString(@"Mozc: %@"), [self _mozcState]],
+			 [NSString stringWithFormat: NBIMEString(@"Mozc: %@"), [self _stateOf: @"mozc"]],
 			 JISmallFont())];
   NSButton *restart =
     [self _button: NSMakeRect(width - JIButtonWidth, y + 4, JIButtonWidth, JIButtonHeight)
@@ -472,7 +487,15 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
     [v addSubview: JILabel(NSMakeRect(0, y, width - JIButtonWidth - 8, 18),
 			   [NSString stringWithFormat: NBIMEString(@"azooKey: %@"), [self _azookeyState]],
 			   JISmallFont())];
-  y += 18;
+  if (haveAzooKey || !haveShunti)	/* the button is two lines high */
+    y += 18;
+  if (haveShunti)
+    {
+      [v addSubview: JILabel(NSMakeRect(0, y, width - JIButtonWidth - 8, 18),
+			     [NSString stringWithFormat: NBIMEString(@"shunti: %@"), [self _stateOf: @"shunti"]],
+			     JISmallFont())];
+      y += 18;
+    }
 
   [v setFrameSize: NSMakeSize(width, y)];
   return v;
@@ -623,6 +646,7 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
 
 - (void) chooseAzooKey: (id)sender { [self _setEngine: @"azookey"]; }
 - (void) chooseMozc: (id)sender { [self _setEngine: @"mozc"]; }
+- (void) chooseShunti: (id)sender { [self _setEngine: @"shunti"]; }
 
 - (void) toggleZenzai: (id)sender
 {

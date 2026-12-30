@@ -80,14 +80,15 @@ NBIMESettings(void)
   /* What there is of the engine chosen: Mozc took anthy's place, and one
      that isn't installed gives way to one that is. */
   NSString *engine = [s objectForKey: @"Engine"];
-  if (![engine isEqual: @"azookey"])
+  if (![NBIMEEngines() containsObject: engine])
     engine = @"mozc";
   if (!NBIMEEngineInstalled(engine))
-    {
-      NSString *other = [engine isEqual: @"mozc"] ? @"azookey" : @"mozc";
+    for (NSString *other in NBIMEEngines())
       if (NBIMEEngineInstalled(other))
-	engine = other;
-    }
+	{
+	  engine = other;
+	  break;
+	}
   [s setObject: engine forKey: @"Engine"];
   return s;
 }
@@ -314,6 +315,12 @@ NBIMEEnginesInstalled(void)
   return engines_dir() != nil;
 }
 
+NSArray *
+NBIMEEngines(void)
+{
+  return [NSArray arrayWithObjects: @"mozc", @"azookey", @"shunti", nil];
+}
+
 BOOL
 NBIMEEngineInstalled(NSString *engine)
 {
@@ -428,8 +435,8 @@ NBIMESetUserDictEntries(NSArray *entries)
 			    withIntermediateDirectories: YES attributes: nil error: NULL];
   BOOL ok = [text writeToFile: userdict_path() atomically: YES
 		     encoding: NSUTF8StringEncoding error: NULL];
-  NBIMEEngineRequest(@"mozc", @"USERDICT");
-  NBIMEEngineRequest(@"azookey", @"USERDICT");
+  for (NSString *engine in NBIMEEngines())
+    NBIMEEngineRequest(engine, @"USERDICT");
   return ok;
 }
 

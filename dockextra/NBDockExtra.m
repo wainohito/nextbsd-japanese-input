@@ -56,7 +56,7 @@
 
   NSPanel *_panel;
   NSTextField *_modeLabel, *_serverLabel;
-  NSButton *_japanese, *_direct, *_mozc, *_azookey, *_zenzai;
+  NSButton *_japanese, *_direct, *_mozc, *_azookey, *_shunti, *_zenzai;
   NSButton *_restart, *_settings;
 }
 
@@ -196,6 +196,8 @@ plate_rect(NSRect cell)
 {
   if ([[self _engine] isEqualToString: @"azookey"])
     return [NBIMESetting(@"Zenzai") boolValue] ? @"azooKey + Zenzai" : @"azooKey";
+  if ([[self _engine] isEqualToString: @"shunti"])
+    return @"shunti";
   return @"Mozc";
 }
 
@@ -290,6 +292,12 @@ japanese_title(NSString *sep)
   _zenzai = [self _button: NSMakeRect(x + PXIndent, y, w - PXIndent, PXCheckHeight)
 		     type: NSSwitchButton title: NBIMEString(@"Zenzai (uses context)")
 		   action: @selector(toggleZenzai:) in: v];
+  if (NBIMEEngineInstalled(@"shunti"))
+    {
+      y += PXCheckLine;
+      _shunti = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSRadioButton
+			title: NBIMEString(@"shunti (accurate)") action: @selector(chooseEngine:) in: v];
+    }
   y += PXCheckHeight + PXStackGap;
 
   _serverLabel = label(NSMakeRect(x, y + 3, w - PXButtonWidth - 8, PXRowHeight - 4),
@@ -343,13 +351,15 @@ japanese_title(NSString *sep)
   [_direct setState: (_haveClient && !_enabled) ? NSOnState : NSOffState];
 
   [_azookey setState: azookey ? NSOnState : NSOffState];
-  [_mozc setState: azookey ? NSOffState : NSOnState];
+  [_mozc setState: [engine isEqualToString: @"mozc"] ? NSOnState : NSOffState];
+  [_shunti setState: [engine isEqualToString: @"shunti"] ? NSOnState : NSOffState];
   [_mozc setEnabled: NBIMEEngineInstalled(@"mozc")];
   [_azookey setEnabled: NBIMEEngineInstalled(@"azookey")];
   [_zenzai setEnabled: azookey && zenzai != nil && ![zenzai isEqualToString: @"none"]];
   [_zenzai setState: [zenzai isEqualToString: @"on"] ? NSOnState : NSOffState];
 
-  BOOL up = azookey ? zenzai != nil : mozcUp;
+  BOOL up = azookey ? zenzai != nil : [engine isEqualToString: @"mozc"] ? mozcUp
+    : NBIMEEngineRequest(engine, @"PING") != nil;
   [_serverLabel setStringValue: up ? NBIMEString(@"Servers: running") : NBIMEString(@"Servers: stopped")];
   [_restart setTitle: up ? NBIMEString(@"Restart") : NBIMEString(@"Start")];
 }
@@ -441,7 +451,7 @@ check_image(void)
       item = [self _add: menu title: mozcUp ? NBIMEString(@"Mozc (standard)") : NBIMEString(@"Mozc (standard) - stopped")
 		 action: @selector(chooseEngine:)];
       [item setRepresentedObject: @"mozc"];
-      [item setState: azookey ? NSOffState : NSOnState];
+      [item setState: [engine isEqualToString: @"mozc"] ? NSOnState : NSOffState];
     }
   if (NBIMEEngineInstalled(@"azookey"))
     {
@@ -456,9 +466,19 @@ check_image(void)
 		 action: hasModel && azookey ? @selector(toggleZenzai:) : NULL];
       [item setState: [zenzai isEqualToString: @"on"] ? NSOnState : NSOffState];
     }
+  BOOL shuntiUp = NO;
+  if (NBIMEEngineInstalled(@"shunti"))
+    {
+      shuntiUp = NBIMEEngineRequest(@"shunti", @"PING") != nil;
+      item = [self _add: menu title: shuntiUp ? NBIMEString(@"shunti (accurate)") : NBIMEString(@"shunti (accurate) - stopped")
+		 action: @selector(chooseEngine:)];
+      [item setRepresentedObject: @"shunti"];
+      [item setState: [engine isEqualToString: @"shunti"] ? NSOnState : NSOffState];
+    }
+  BOOL up = azookey ? zenzai != nil : [engine isEqualToString: @"shunti"] ? shuntiUp : mozcUp;
 
   [menu addItem: [NSMenuItem separatorItem]];
-  [self _add: menu title: (azookey ? zenzai != nil : mozcUp) ? NBIMEString(@"Restart Servers") : NBIMEString(@"Start Servers")
+  [self _add: menu title: up ? NBIMEString(@"Restart Servers") : NBIMEString(@"Start Servers")
       action: @selector(restartServers:)];
 
   item = [self _settingsItem];
@@ -495,7 +515,8 @@ check_image(void)
   NSString *engine = [sender respondsToSelector: @selector(representedObject)]
     ? [sender representedObject] : nil;
   if (engine == nil)
-    engine = (sender == _azookey) ? @"azookey" : @"mozc";
+    engine = (sender == _azookey) ? @"azookey"
+      : (sender == _shunti && _shunti != nil) ? @"shunti" : @"mozc";
   NBIMESetSetting(@"Engine", engine);
   [[NSDistributedNotificationCenter defaultCenter]
     postNotificationName: NBIMESetEngineRequest object: nil

@@ -27,12 +27,12 @@ supervised() { [ -r "$SOCK/$1.pid" ] && kill -0 "$(cat "$SOCK/$1.pid")" 2>/dev/n
 alive() { [ -S "$SOCK/$1.sock" ] && printf 'PING\n' | nc -U -w 2 "$SOCK/$1.sock" 2>/dev/null | grep -q '^OK'; }
 
 stop() {
-	for e in anthy mozc azookey; do		# anthy: before Mozc
+	for e in anthy mozc azookey shunti; do		# anthy: before Mozc
 		supervised $e && kill "$(cat "$SOCK/$e.pid")"
 		rm -f "$SOCK/$e.pid"
 	done
 	# Servers started some other way (by hand, older versions).
-	pkill -U "$(id -u)" -f 'nbime-(anthy|mozc|azookey)( |$)'
+	pkill -U "$(id -u)" -f 'nbime-(anthy|mozc|azookey|shunti)( |$)'
 	sleep 1
 }
 
@@ -58,6 +58,9 @@ if supervised anthy; then kill "$(cat "$SOCK/anthy.pid")"; rm -f "$SOCK/anthy.pi
 
 M=$N/bin/nbime-mozc
 [ -x "$M" ] && start mozc "$M" -m "$N/engines/mozc/mozc_server"
+
+SH=$N/bin/nbime-shunti
+[ -x "$SH" ] && start shunti "$SH" -d "$N/engines/shunti"
 
 AZ=$N/bin/nbime-azookey
 [ -x "$AZ" ] || exit 0
