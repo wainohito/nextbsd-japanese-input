@@ -4,7 +4,9 @@
 # what it read in the catalog.
 #   nbime-engine.sh catalog URL SIGNERS DIR
 #	fetches the catalog and its signature (URL.sig) and puts the catalog
-#	in DIR/catalog.plist. Exit status 3: not signed by one of SIGNERS.
+#	in DIR/catalog.plist. Exit status 3: not signed by one of SIGNERS;
+#	5: older than one this user has had (its Serial, kept in
+#	~/Library/NBIME/catalog.serial).
 #   nbime-engine.sh add NAME URL SIZE SHA256
 #	fetches the engine's archive (as it comes: engines/.NAME.part), checks
 #	it, and puts it in place. Exit status 3: not the file the catalog
@@ -34,6 +36,18 @@ catalog)
 	get "$t/catalog" "$url" && get "$t/sig" "$url.sig" || exit 1
 	ssh-keygen -Y verify -f "$signers" -I nbime -n nbime-engines -s "$t/sig" \
 	    < "$t/catalog" > /dev/null 2>&1 || { echo "the signature is not right" >&2; exit 3; }
+	# A right signature stays right: an old list could be sent again, to
+	# bring back an engine with a hole in it. make-catalog.sh writes the
+	# number on the first line.
+	seen=$HOME/Library/NBIME/catalog.serial
+	new=$(sed -n '1s/^{ Format = 1; Serial = \([0-9]\{1,15\}\);.*/\1/p' "$t/catalog")
+	old=$(head -1 "$seen" 2>/dev/null)
+	case $old in ''|*[!0-9]*) old=0 ;; esac
+	[ -n "$new" ] && [ "$new" -ge "$old" ] || { echo "an older list" >&2; exit 5; }
+	if [ "$new" != "$old" ]; then
+		mkdir -p "$HOME/Library/NBIME" && echo "$new" > "$t/serial" &&
+		    mv "$t/serial" "$seen" || exit 1
+	fi
 	mv "$t/catalog" "$dir/catalog.plist" ;;
 add)
 	name=$2 url=$3 size=$4 sum=$5

@@ -72,8 +72,10 @@ the one in use can't be removed.
 The list is a file signed with an ssh key. `nbime-engine.sh` checks the
 signature (`ssh-keygen -Y verify`, in the base system), then the size and
 the SHA-256 the list gives for the archive, and changes nothing when one
-is wrong. An address has to be https (or a local file). An older list with
-a right signature is accepted: there is no protection against that yet.
+is wrong. An address has to be https (or a local file). A list older
+than the last one this user had is refused, by its `Serial`, the time it
+was made (`~/Library/NBIME/catalog.serial`). Somebody who has never had a
+list can't tell an old one.
 
 To offer engines:
 

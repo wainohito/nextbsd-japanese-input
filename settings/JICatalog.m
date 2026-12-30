@@ -129,6 +129,8 @@ catalog_url(void)
     _message = nil;
   else if (status == 3)
     _message = NBIMEString(@"The file is not the one its makers signed. Nothing was changed.");
+  else if (status == 5)
+    _message = NBIMEString(@"The list is older than the last one. Nothing was changed.");
   else if ([what isEqualToString: @"catalog"])
     {
       if (status == 0 && [self _readCatalog])

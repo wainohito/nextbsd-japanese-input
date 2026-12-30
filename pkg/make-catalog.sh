@@ -6,6 +6,10 @@
 # archives are looked for beside the catalog. One archive for each engine
 # and processor.
 #
+# The list's Serial is the time it was made: computers refuse one older than
+# they have had. So make a new list to go back to older engines, too, and
+# keep this computer's clock right.
+#
 # The settings app offers the engines when the folder of nbime-start.sh's
 # bin has catalog.conf, `{ URL = "https://.../catalog.plist"; }`, and
 # catalog.signers, the public key: `nbime namespaces="nbime-engines"
@@ -25,7 +29,7 @@ for a in nbime-*.tar.xz; do
 	echo "{ Arch = $arch; File = \"$a\"; Size = $(stat -f %z "$a"); SHA256 = \"$(sha256 -q "$a")\"; }" > "$t/$name/$arch"
 done
 {
-	echo "{ Format = 1; Made = \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"; Engines = ("
+	echo "{ Format = 1; Serial = $(date +%s); Made = \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"; Engines = ("
 	first=1
 	for e in "$t"/*/; do
 		[ -n "$first" ] || echo ","

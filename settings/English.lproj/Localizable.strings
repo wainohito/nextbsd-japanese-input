@@ -98,3 +98,4 @@
 "%@ is a download of %d MB, and takes about %d MB of memory while in use. License: %@. It is added only for you." = "%@ is a download of %d MB, and takes about %d MB of memory while in use. License: %@. It is added only for you.";
 "Remove the Conversion Engine?" = "Remove the Conversion Engine?";
 "%@ is removed from this computer for you. What was learned and your own words stay." = "%@ is removed from this computer for you. What was learned and your own words stay.";
+"The list is older than the last one. Nothing was changed." = "The list is older than the last one. Nothing was changed.";
