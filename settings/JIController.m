@@ -508,6 +508,19 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
   [self _popup: NSMakeRect(x, y, 160, JIButtonHeight) items: names
       selected: sel == NSNotFound ? 0 : sel
 	action: @selector(chooseToggleKey:) in: v];
+  y += JIButtonHeight + JIRowGap;
+
+  [v addSubview: JIRowLabel(y, NBIMEString(@"Keys:"))];
+  NSMutableArray *looks = [NSMutableArray array];
+  for (NSString *k in NBIMEKeyStyles())
+    [looks addObject: NBIMEKeyStyleName(k)];
+  sel = [NBIMEKeyStyles() indexOfObject: [s objectForKey: @"KeyStyle"]];
+  [self _popup: NSMakeRect(x, y, 160, JIButtonHeight) items: looks
+      selected: sel == NSNotFound ? 0 : sel
+	action: @selector(chooseKeyStyle:) in: v];
+  [self _button: NSMakeRect(x + 168, y, JIButtonWidth, JIButtonHeight)
+	   type: NSMomentaryPushInButton title: NBIMEString(@"Show Keys...") state: NO
+	 action: @selector(showKeys:) in: v];
   y += JIButtonHeight + JIRowGap + 4;
 
   [self _button: NSMakeRect(0, y, width, JISwitchHeight) type: NSSwitchButton
@@ -572,31 +585,47 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
 /* The keys, for reference (not settable yet). */
 - (NSView *) _keysSection: (CGFloat)width
 {
-  static const char *keys[] = {
-    "", "Japanese input on / off",		/* the toggle key, as set */
-    "Space", "Convert, next candidate (twice: the list)",
-    "Shift+Space, ↑", "Previous candidate",
-    "← →", "Move between segments",
-    "Shift+← →", "Shrink or grow the segment",
-    "1–9", "Choose from the list",
-    "Return", "Commit",
-    "Esc, BackSpace", "Back to the reading (Esc closes the list)",
-    "F6 / Ctrl+U", "Hiragana",
-    "F7 / Ctrl+I", "Katakana",
-    "F8 / Ctrl+O", "Half-width katakana",
-    "F9 / Ctrl+P", "Full-width letters (again: UPPER, Capital)",
-    "F10 / Ctrl+T", "Half-width letters (the same)",
-    NULL
+  /* The keys every style has, what they are in code, and what they do; the
+     style's Control keys for them go after them. */
+  static const struct { const char *name; unichar keys[2]; BOOL shift; const char *does; } rows[] = {
+    { "", { 0 }, NO, "Japanese input on / off" },	/* the toggle key, as set */
+    { "Space", { 0 }, NO, "Convert, next candidate (twice: the list)" },
+    { "↓", { NSDownArrowFunctionKey }, NO, "Next candidate" },
+    { "Shift+Space, ↑", { NSUpArrowFunctionKey }, NO, "Previous candidate" },
+    { "← →", { NSLeftArrowFunctionKey, NSRightArrowFunctionKey }, NO, "Move between segments" },
+    { "Shift+← →", { NSLeftArrowFunctionKey, NSRightArrowFunctionKey }, YES,
+      "Shrink or grow the segment" },
+    { "1–9", { 0 }, NO, "Choose from the list" },
+    { "Return", { '\r' }, NO, "Commit" },
+    { "Esc", { 0x1b }, NO, "Back to the reading (Esc closes the list)" },
+    { "BackSpace", { 0x7f }, NO, "Delete, or back to the reading" },
+    { "F6", { NSF6FunctionKey }, NO, "Hiragana" },
+    { "F7", { NSF7FunctionKey }, NO, "Katakana" },
+    { "F8", { NSF8FunctionKey }, NO, "Half-width katakana" },
+    { "F9", { NSF9FunctionKey }, NO, "Full-width letters (again: UPPER, Capital)" },
+    { "F10", { NSF10FunctionKey }, NO, "Half-width letters (the same)" },
+    { NULL }
   };
+  NSString *style = NBIMESetting(@"KeyStyle");
   JIFlippedView *v = [[JIFlippedView alloc] initWithFrame: NSMakeRect(0, 0, width, 100)];
-  CGFloat y = 0, kw = 120;
-  for (int i = 0; keys[i] != NULL; i += 2)
+  CGFloat y = 0, kw = 190;
+  [v addSubview: JILabel(NSMakeRect(0, y, width, 18), NBIMEKeyStyleName(style), nil)];
+  y += 24;
+  for (int i = 0; rows[i].name != NULL; i++)
     {
-      NSString *k = keys[i][0] ? [NSString stringWithUTF8String: keys[i]]
-			       : NBIMECurrentToggleKeyName();
-      [v addSubview: JILabel(NSMakeRect(0, y, kw, 17), k, JISmallFont())];
+      NSMutableArray *names = [NSMutableArray array];
+      [names addObject: rows[i].name[0] ? [NSString stringWithUTF8String: rows[i].name]
+					: NBIMECurrentToggleKeyName()];
+      for (int k = 0; k < 2 && rows[i].keys[k] != 0; k++)
+	{
+	  NSString *n = NBIMEControlKeysFor(style, rows[i].keys[k], rows[i].shift);
+	  if (n != nil)
+	    [names addObject: n];
+	}
+      [v addSubview: JILabel(NSMakeRect(0, y, kw, 17), [names componentsJoinedByString: @", "],
+			     JISmallFont())];
       [v addSubview: JILabel(NSMakeRect(kw, y, width - kw, 17),
-			     NBIMEString([NSString stringWithUTF8String: keys[i + 1]]), JISmallFont())];
+			     NBIMEString([NSString stringWithUTF8String: rows[i].does]), JISmallFont())];
       y += 17;
     }
   [v setFrameSize: NSMakeSize(width, y)];
@@ -680,9 +709,30 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
 {
   NBIMESetSetting(@"ToggleKey",
 		  [NBIMEToggleKeys() objectAtIndex: [sender indexOfSelectedItem]]);
-  /* The keys window shows it. */
+  [self _keysChanged];
+}
+
+- (void) chooseKeyStyle: (id)sender
+{
+  NBIMESetSetting(@"KeyStyle",
+		  [NBIMEKeyStyles() objectAtIndex: [sender indexOfSelectedItem]]);
+  [self _keysChanged];
+}
+
+/* The keys window shows them: made again, in its place, if it is open. */
+- (void) _keysChanged
+{
+  if (_keysPanel == nil)
+    return;
+  BOOL open = [_keysPanel isVisible];
+  NSRect f = [_keysPanel frame];
   [_keysPanel close];
   _keysPanel = nil;
+  if (open)
+    {
+      [self showKeys: nil];
+      [_keysPanel setFrameTopLeftPoint: NSMakePoint(NSMinX(f), NSMaxY(f))];
+    }
 }
 
 - (void) toggleCommandTap: (id)sender
@@ -973,7 +1023,7 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
 {
   if (_keysPanel == nil)
     {
-      CGFloat width = 400;
+      CGFloat width = 470;
       NSView *keys = [self _keysSection: width];
       NSSize size = NSMakeSize(width + 2 * JIMargin,
 			       NSHeight([keys frame]) + JITopMargin + JIBottomMargin);

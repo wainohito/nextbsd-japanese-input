@@ -24,6 +24,8 @@
      Learning         BOOL      remember the candidates chosen (YES)
      ToggleKey        NSString  the key that switches Japanese input
                                 on and off (NBIMEToggleKeys)  (ctrl-space)
+     KeyStyle         NSString  the Control keys while composing:
+                                windows | macos            (windows)
      ExcludedApps     NSArray   process names the IME stays
                                 out of, though loaded in
                                 every app (NBIMEDefaultExcludedApps) */
@@ -148,6 +150,18 @@ void NBIMEResetLearning(void);
 
 /* ToggleKey values: ctrl-space, ctrl-shift-space, alt-grave, none. */
 NSArray *NBIMEToggleKeys(void);
+
+/* KeyStyle values: windows (Ctrl+U, I, O, P, T for the forms, as MS-IME)
+   and macos (Ctrl+J, K, L... and more, as the Mac's). A style is a table of
+   Control keys that stand for the keys every style has (F6 to F10, the
+   arrows, Return...): NBIMEKeyForControl gives that key, and whether with
+   Shift, for Control and `c` (lower case) while composing or converting; 0
+   when it stands for none. NBIMEControlKeysFor names those for a key, as
+   "Ctrl+K", or nil. */
+NSArray *NBIMEKeyStyles(void);
+NSString *NBIMEKeyStyleName(NSString *style);
+unichar NBIMEKeyForControl(NSString *style, unichar c, BOOL *shift, BOOL converting);
+NSString *NBIMEControlKeysFor(NSString *style, unichar key, BOOL shift);
 /* How a ToggleKey value is written ("Ctrl+Space"; "なし" for none). */
 NSString *NBIMEToggleKeyName(NSString *key);
 /* The current one's name. */

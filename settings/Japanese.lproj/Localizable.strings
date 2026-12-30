@@ -73,3 +73,9 @@
 "not in use" = "使っていません";
 "The Engine Did Not Start" = "変換エンジンが起動しませんでした";
 "%@ did not answer. The engine from before stays in use." = "%@ から応答がありません。今までのエンジンを引き続き使います。";
+"Keys:" = "キー操作:";
+"Windows style" = "Windows 風";
+"macOS style" = "macOS 風";
+"Show Keys..." = "一覧...";
+"Delete, or back to the reading" = "1 文字消す、または読みに戻す";
+"Next candidate" = "次の候補";

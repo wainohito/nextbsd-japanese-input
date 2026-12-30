@@ -1,4 +1,5 @@
 #import "NBIMEShared.h"
+#import <AppKit/NSEvent.h>	/* the function keys' codes */
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/un.h>
@@ -74,6 +75,7 @@ NBIMESettings(void)
     [NSNumber numberWithBool: YES], @"CommandTap",
     [NSNumber numberWithBool: YES], @"Learning",
     @"ctrl-space", @"ToggleKey",
+    @"windows", @"KeyStyle",
     NBIMEDefaultExcludedApps(), @"ExcludedApps", nil];
   [s addEntriesFromDictionary: saved_settings()];
   /* What there is of the engine chosen (nbime-start.sh does the same). */
@@ -401,7 +403,7 @@ shared_key(NSString *key)
 {
   return [[NSArray arrayWithObjects: @"Engine", @"Punctuation", @"FullWidthSpace",
 		   @"StartInJapanese", @"LiveConversion", @"CommandTap", @"Learning",
-		   @"ToggleKey", @"ExcludedApps", nil] containsObject: key];
+		   @"ToggleKey", @"KeyStyle", @"ExcludedApps", nil] containsObject: key];
 }
 
 NSArray *
@@ -682,4 +684,79 @@ NSString *
 NBIMECurrentToggleKeyName(void)
 {
   return NBIMEToggleKeyName(NBIMESetting(@"ToggleKey"));
+}
+
+/* ------------------------------------------------------------------ */
+/* Key styles                                                          */
+
+enum { Composing = 1, Converting = 2, Both = 3 };
+
+typedef struct {
+  unichar c;		/* with Control */
+  int states;
+  unichar key;		/* stands for */
+  BOOL shift;		/* Shift with it */
+  BOOL shifted;		/* only with Shift down, not to be listed */
+} ControlKey;
+
+static const ControlKey windows_keys[] = {
+  { 'u', Both, NSF6FunctionKey }, { 'i', Both, NSF7FunctionKey },
+  { 'o', Both, NSF8FunctionKey }, { 'p', Both, NSF9FunctionKey },
+  { 't', Both, NSF10FunctionKey }, { 0 }
+};
+
+/* Apple's Japanese input, and Mozc's kotoeri table. ':' is Shift-; on a US
+   keyboard, whose events have the key without Shift. */
+static const ControlKey macos_keys[] = {
+  { ';', Both, NSF10FunctionKey, NO, YES },
+  { 'j', Both, NSF6FunctionKey }, { 'k', Both, NSF7FunctionKey },
+  { ';', Both, NSF8FunctionKey }, { 'l', Both, NSF9FunctionKey },
+  { ':', Both, NSF10FunctionKey }, { '\'', Both, NSF10FunctionKey },
+  { 'n', Converting, NSDownArrowFunctionKey }, { 'p', Converting, NSUpArrowFunctionKey },
+  { 'b', Converting, NSLeftArrowFunctionKey }, { 'f', Converting, NSRightArrowFunctionKey },
+  { 'i', Converting, NSLeftArrowFunctionKey, YES },
+  { 'o', Converting, NSRightArrowFunctionKey, YES },
+  { 'm', Both, '\r' }, { 'h', Both, 0x7f }, { 'g', Both, 0x1b }, { 0 }
+};
+
+static const ControlKey *
+control_keys(NSString *style)
+{
+  return [style isEqual: @"macos"] ? macos_keys : windows_keys;
+}
+
+NSArray *
+NBIMEKeyStyles(void)
+{
+  return [NSArray arrayWithObjects: @"windows", @"macos", nil];
+}
+
+NSString *
+NBIMEKeyStyleName(NSString *style)
+{
+  return [style isEqual: @"macos"] ? NBIMEString(@"macOS style") : NBIMEString(@"Windows style");
+}
+
+unichar
+NBIMEKeyForControl(NSString *style, unichar c, BOOL *shift, BOOL converting)
+{
+  for (const ControlKey *k = control_keys(style); k->c != 0; k++)
+    if (k->c == c && (k->states & (converting ? Converting : Composing))
+	&& (!k->shifted || *shift))
+      {
+	*shift = k->shift;
+	return k->key;
+      }
+  return 0;
+}
+
+NSString *
+NBIMEControlKeysFor(NSString *style, unichar key, BOOL shift)
+{
+  NSMutableArray *names = [NSMutableArray array];
+  for (const ControlKey *k = control_keys(style); k->c != 0; k++)
+    if (k->key == key && k->shift == shift && !k->shifted)
+      [names addObject: [NSString stringWithFormat: @"Ctrl+%C",
+			  (unichar)(k->c >= 'a' && k->c <= 'z' ? k->c - 'a' + 'A' : k->c)]];
+  return [names count] > 0 ? [names componentsJoinedByString: @", "] : nil;
 }

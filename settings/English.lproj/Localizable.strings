@@ -73,3 +73,9 @@
 "not in use" = "not in use";
 "The Engine Did Not Start" = "The Engine Did Not Start";
 "%@ did not answer. The engine from before stays in use." = "%@ did not answer. The engine from before stays in use.";
+"Keys:" = "Keys:";
+"Windows style" = "Windows style";
+"macOS style" = "macOS style";
+"Show Keys..." = "Show Keys...";
+"Delete, or back to the reading" = "Delete, or back to the reading";
+"Next candidate" = "Next candidate";

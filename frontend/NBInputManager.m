@@ -18,7 +18,8 @@ static NSString * const NBStateQuery = @"org.nextbsd.NBInputMethod.query";
 
 typedef enum { NBIdle, NBComposing, NBConverting } NBState;
 
-/* The forms F6..F10 (and Control-U, I, O, P, T) turn the reading into. */
+/* The forms F6..F10 (and the key style's Control keys) turn the reading
+   into. */
 typedef enum {
   NBFormNone = 0, NBFormHiragana, NBFormKatakana, NBFormHalfKatakana,
   NBFormFullAlnum, NBFormHalfAlnum
@@ -55,6 +56,7 @@ nblog(NSString *fmt, ...)
   BOOL _enabled;
   BOOL _fullWidthSpace;
   NSString *_toggleKey;		/* ToggleKey */
+  NSString *_keyStyle;		/* KeyStyle */
   NSString *_engineName;
   NBEngineClient *_client;
 
@@ -166,6 +168,7 @@ nblog(NSString *fmt, ...)
   _fullWidthSpace = [[s objectForKey: @"FullWidthSpace"] boolValue];
   _toggleKey = [[s objectForKey: @"ToggleKey"] copy];
   _live = [[s objectForKey: @"LiveConversion"] boolValue];
+  _keyStyle = [[s objectForKey: @"KeyStyle"] copy];
 }
 - (NSString *) engine { return _engineName; }
 
@@ -948,27 +951,16 @@ is_typing_char(unichar c)
   return c >= 0x21 && c <= 0x7e;
 }
 
-/* F6..F10, and Control-U, I, O, P, T as on Windows. */
 static NBForm
-form_for_key(unichar c, BOOL ctrl)
+form_for_key(unichar c)
 {
-  if (!ctrl)
-    switch (c)
-      {
-      case NSF6FunctionKey: return NBFormHiragana;
-      case NSF7FunctionKey: return NBFormKatakana;
-      case NSF8FunctionKey: return NBFormHalfKatakana;
-      case NSF9FunctionKey: return NBFormFullAlnum;
-      case NSF10FunctionKey: return NBFormHalfAlnum;
-      default: return NBFormNone;
-      }
   switch (c)
     {
-    case 'u': return NBFormHiragana;
-    case 'i': return NBFormKatakana;
-    case 'o': return NBFormHalfKatakana;
-    case 'p': return NBFormFullAlnum;
-    case 't': return NBFormHalfAlnum;
+    case NSF6FunctionKey: return NBFormHiragana;
+    case NSF7FunctionKey: return NBFormKatakana;
+    case NSF8FunctionKey: return NBFormHalfKatakana;
+    case NSF9FunctionKey: return NBFormFullAlnum;
+    case NSF10FunctionKey: return NBFormHalfAlnum;
     default: return NBFormNone;
     }
 }
@@ -1063,9 +1055,20 @@ is_password_client(id client)
   if (!_enabled || is_password_client(client))
     return NO;
 
-  if (_state != NBIdle && !cmd && !alt)
+  /* A Control key that stands for another in the key style chosen. */
+  if (_state != NBIdle && ctrl && !cmd && !alt)
     {
-      NBForm form = form_for_key(c, ctrl);
+      unichar key = NBIMEKeyForControl(_keyStyle, c, &shift, _state == NBConverting);
+      if (key != 0)
+	{
+	  c = t = key;
+	  ctrl = NO;
+	}
+    }
+
+  if (_state != NBIdle && !cmd && !alt && !ctrl)
+    {
+      NBForm form = form_for_key(c);
       if (form != NBFormNone)
 	{
 	  [self _applyForm: form];
@@ -1073,8 +1076,7 @@ is_password_client(id client)
 	  return YES;
 	}
     }
-  if (form_for_key(c, NO) == NBFormNone)
-    _lastForm = NBFormNone;
+  _lastForm = NBFormNone;
 
   /* Shortcuts and menu keys go through; finish the composition first. */
   if (ctrl || cmd || alt)

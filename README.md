@@ -263,12 +263,18 @@ also live in /Local/Library/NBIME for every user. NBIMEProgramDir() picks
 
 All in the defaults domain `org.nextbsd.NBInputMethod`, shared by every
 app (shared/NBIMEShared.h lists them): Engine, Punctuation, FullWidthSpace,
-StartInJapanese, LiveConversion, CommandTap, Learning, ToggleKey, ExcludedApps, and the engines' own (azooKey: Zenzai,
+StartInJapanese, LiveConversion, CommandTap, Learning, ToggleKey, KeyStyle, ExcludedApps, and the engines' own (azooKey: Zenzai,
 ZenzaiModel). A change
 posts `org.nextbsd.NBInputMethod.settingsChanged`; apps apply it at once.
 An app's own `NBIMEngine` default overrides Engine (the tests use it).
 The mode (あ / A) is per app. `defaults write TextEdit NBIMDebug YES` logs
 to ~/Library/Logs/NBInputMethod.log.
+
+KeyStyle is a table of Control keys that stand for the keys every style has
+(NBIMEShared.m): windows has Ctrl+U, I, O, P, T for F6 to F10; macos has
+Ctrl+J, K, ;, L, : for them, and N, P, B, F, I, O, M, H, G for the
+candidates, the segments, Return, BackSpace and Escape. They act only while
+something is being composed.
 
 Live conversion (LiveConversion, off unless chosen) shows the reading
 converted while it is typed. The engine is asked from a thread of its own
