@@ -4,7 +4,7 @@
 
    Every choice is saved at once in the defaults domain
    org.nextbsd.NBInputMethod (NBIMEShared.h) and the apps and the Dock
-   are told; the engine and Zenzai also act on the running servers. */
+   are told; the engine and its own options also act on its server. */
 #import "JIController.h"
 #import "NBIMEShared.h"
 
@@ -25,7 +25,8 @@
 #define JIPopupWidth 220.0
 #define JIIndent 20.0		/* an option or note under a switch */
 
-static NSString * const JIModels[] = { @"small", @"xsmall" };
+#define JIEngineNameWidth 110.0
+#define JIMemoryWidth 80.0
 
 @interface JIFlippedView : NSView
 @end
@@ -93,6 +94,9 @@ JIGroupInnerWidth(void)
 {
   NSWindow *_window;
   NSString *_shown;		/* what the window shows, to rebuild on change */
+  NSArray *_engines;		/* the engine rows, by tag */
+  NSArray *_options;		/* the chosen engine's, by tag */
+  NSString *_changingTo;	/* its server is starting */
   NSPanel *_keysPanel;
   NSTimer *_timer;
   /* The user dictionary window. */
@@ -227,33 +231,15 @@ JIGroupInnerWidth(void)
   return NBIMEEngineRequest(engine, @"PING") ? NBIMEString(@"running") : NBIMEString(@"stopped");
 }
 
-- (NSString *) _azookeyState
-{
-  NSString *z = NBIMEZenzaiState();
-  if (z == nil)
-    return NBIMEString(@"stopped");
-  if ([z isEqualToString: @"on"])
-    return NBIMEString(@"running (Zenzai on)");
-  if ([z isEqualToString: @"off"])
-    return NBIMEString(@"running (Zenzai off)");
-  return NBIMEString(@"running (no Zenzai)");
-}
-
-static BOOL
-model_installed(NSString *model)
-{
-  NSString *p = [NSString stringWithFormat: @"engines/azookey/models/v3.2-%@.gguf", model];
-  return [[NSFileManager defaultManager] fileExistsAtPath:
-		       [NBIMEProgramDir() stringByAppendingPathComponent: p]];
-}
-
 /* Rebuilds the window when anything it shows has changed. */
 - (void) _reload
 {
-  NSString *state = [NSString stringWithFormat: @"%@\n%@\n%@\n%@\n%d %d",
-			      NBIMESettings(), [self _stateOf: @"mozc"], [self _azookeyState],
-			      [self _stateOf: @"shunti"],
-			      (int)NBIMEDockExtraShown(), (int)NBIMETurnedOn()];
+  NSMutableString *state = [NSMutableString stringWithFormat: @"%@\n%@\n%@\n%d %d",
+				  NBIMESettings(), [self _stateOf: NBIMESetting(@"Engine")],
+				  _changingTo, (int)NBIMEDockExtraShown(), (int)NBIMETurnedOn()];
+  /* An engine was installed, removed or updated. */
+  for (NSString *e in NBIMEEngines())
+    [state appendFormat: @"\n%@ %@ %@", e, NBIMEEngineInfo(e), NBIMEEngineOptions(e)];
   if ([state isEqualToString: _shown])
     return;
   _shown = state;
@@ -396,106 +382,94 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
   return v;
 }
 
+/* A row for each engine, then what the chosen one can be set to, and its
+   server. Everything about an engine comes from its engine.plist. */
 - (NSView *) _engineSection: (CGFloat)width
 {
+  JIFlippedView *v = [[JIFlippedView alloc] initWithFrame: NSMakeRect(0, 0, width, 100)];
   if (!NBIMEEnginesInstalled())
     {
-      JIFlippedView *none = [[JIFlippedView alloc] initWithFrame: NSMakeRect(0, 0, width, 100)];
-      CGFloat h = add_note(none, 0, 0, width, NBIMEString(@"No conversion engine is installed. Install the nbime-mozc package and log in again."));
-      [none setFrameSize: NSMakeSize(width, h)];
-      return none;
+      CGFloat h = add_note(v, 0, 0, width, NBIMEString(@"No conversion engine is installed. Install the nbime-mozc package and log in again."));
+      [v setFrameSize: NSMakeSize(width, h)];
+      return v;
     }
-  NSDictionary *s = NBIMESettings();
-  NSString *engine = [s objectForKey: @"Engine"];
-  BOOL azookey = [engine isEqualToString: @"azookey"];
-  BOOL zenzai = [[s objectForKey: @"Zenzai"] boolValue];
-  JIFlippedView *v = [[JIFlippedView alloc] initWithFrame: NSMakeRect(0, 0, width, 100)];
-  CGFloat y = 0, x2 = JIIndent;
-  BOOL haveMozc = NBIMEEngineInstalled(@"mozc");
-  BOOL haveAzooKey = NBIMEEngineInstalled(@"azookey");
-  BOOL haveShunti = NBIMEEngineInstalled(@"shunti");
-
-  [[self _button: NSMakeRect(0, y, width, JISwitchHeight) type: NSRadioButton
-	   title: NBIMEString(@"Mozc (standard)") state: [engine isEqualToString: @"mozc"]
-	  action: @selector(chooseMozc:) in: v]
-    setEnabled: haveMozc];
-  y += JILine;
-  y += add_note(v, x2, y, width - x2, haveMozc ? NBIMEString(@"Fast and light.")
-		: NBIMEString(@"Not installed. It is in the nbime-mozc package.")) + 6;
-
-  [[self _button: NSMakeRect(0, y, width, JISwitchHeight) type: NSRadioButton
-	   title: NBIMEString(@"azooKey (smarter)") state: azookey action: @selector(chooseAzooKey:) in: v]
-    setEnabled: haveAzooKey];
-  y += JILine;
-  if (!haveAzooKey)
-    y += add_note(v, x2, y, width - x2,
-		  NBIMEString(@"Not installed. It is in the nbime-azookey package.")) + JIRowGap + 4;
-  else
+  NSString *chosen = _changingTo ? _changingTo : NBIMESetting(@"Engine");
+  CGFloat y = 0, x = JIIndent + JIEngineNameWidth;
+  _engines = NBIMEEngines();
+  for (NSUInteger i = 0; i < [_engines count]; i++)
     {
-      y += add_note(v, x2, y, width - x2, NBIMEString(@"Converts by context. Uses more memory.")) + 6;
-      [[self _button: NSMakeRect(x2, y, width - x2, JISwitchHeight) type: NSSwitchButton
-	      title: NBIMEString(@"Zenzai (a neural model corrects by context)") state: zenzai
-	     action: @selector(toggleZenzai:) in: v]
-	setEnabled: azookey];
-      y += JILine + 4;
-
-      /* The model: only those installed. */
-      NSMutableArray *titles = [NSMutableArray array];
-      NSInteger selected = 0;
-      NSString *model = [s objectForKey: @"ZenzaiModel"];
-      for (int i = 0; i < 2; i++)
+      NSString *e = [_engines objectAtIndex: i];
+      NSButton *b = [self _button: NSMakeRect(0, y, x, JISwitchHeight) type: NSRadioButton
+			    title: NBIMEEngineName(e) state: [e isEqualToString: chosen]
+			   action: @selector(chooseEngine:) in: v];
+      [b setTag: (NSInteger)i];
+      [b setEnabled: _changingTo == nil];
+      [v addSubview: JILabel(NSMakeRect(x, y + 1, width - x - JIMemoryWidth, 16),
+			     NBIMEEngineSummary(e), JISmallFont())];
+      NSInteger mb = NBIMEEngineMemory(e);
+      if (mb > 0)
 	{
-	  NSString *m = JIModels[i];
-	  NSString *t = [m isEqualToString: @"small"] ? NBIMEString(@"small (accurate, 70 MB)")
-						      : NBIMEString(@"xsmall (light, 20 MB)");
-	  if (!model_installed(m))
-	    t = [t stringByAppendingString: NBIMEString(@" - not installed")];
-	  if ([m isEqualToString: model])
-	    selected = i;
-	  [titles addObject: t];
+	  NSTextField *m = JILabel(NSMakeRect(width - JIMemoryWidth, y + 1, JIMemoryWidth, 16),
+				   [NSString stringWithFormat: NBIMEString(@"%ld MB"), (long)mb],
+				   JISmallFont());
+	  [m setAlignment: NSRightTextAlignment];
+	  [v addSubview: m];
 	}
-      [v addSubview: JILabel(NSMakeRect(x2 + 20, y + 3, 110, 20), NBIMEString(@"Model:"), nil)];
-      NSPopUpButton *p = [self _popup: NSMakeRect(x2 + 130, y, JIPopupWidth, JIButtonHeight)
-				items: titles selected: selected
-			       action: @selector(chooseModel:) in: v];
-      [p setEnabled: azookey && zenzai];
-      y += JIButtonHeight + JIRowGap + 4;
-    }
-
-  /* Offered where it is installed. */
-  if (haveShunti)
-    {
-      [self _button: NSMakeRect(0, y, width, JISwitchHeight) type: NSRadioButton
-	      title: NBIMEString(@"shunti (accurate)") state: [engine isEqualToString: @"shunti"]
-	     action: @selector(chooseShunti:) in: v];
       y += JILine;
-      y += add_note(v, x2, y, width - x2, NBIMEString(@"Converts by context with a small neural model."))
-	+ JIRowGap + 4;
+    }
+  y += 4;
+  NSBox *line = [[NSBox alloc] initWithFrame: NSMakeRect(0, y, width, 2)];
+  [line setBoxType: NSBoxSeparator];
+  [v addSubview: line];
+  y += 2 + JIRowGap;
+
+  _options = NBIMEEngineOptions(chosen);
+  NSMutableSet *off = [NSMutableSet set];
+  for (NSUInteger i = 0; i < [_options count]; i++)
+    {
+      NSDictionary *o = [_options objectAtIndex: i];
+      id value = NBIMEEngineOptionValue(o);
+      NSString *title = NBIMEEngineText([o objectForKey: @"Title"]);
+      BOOL usable = _changingTo == nil && ![off containsObject: [o objectForKey: @"Requires"]];
+      if ([[o objectForKey: @"Type"] isEqual: @"switch"])
+	{
+	  NSButton *b = [self _button: NSMakeRect(0, y, width, JISwitchHeight) type: NSSwitchButton
+				title: title state: [value boolValue]
+			       action: @selector(toggleOption:) in: v];
+	  [b setTag: (NSInteger)i];
+	  [b setEnabled: usable];
+	  if (![value boolValue])
+	    [off addObject: [o objectForKey: @"Key"]];
+	  y += JILine + 4;
+	}
+      else
+	{
+	  NSArray *choices = [o objectForKey: @"Choices"];
+	  NSMutableArray *titles = [NSMutableArray array];
+	  for (NSDictionary *c in choices)
+	    [titles addObject: NBIMEEngineText([c objectForKey: @"Title"])];
+	  [v addSubview: JILabel(NSMakeRect(JIIndent, y + 3, 130, 20), title, nil)];
+	  NSPopUpButton *p = [self _popup: NSMakeRect(JIIndent + 130, y, JIPopupWidth, JIButtonHeight)
+				    items: titles
+				 selected: [[choices valueForKey: @"Value"] indexOfObject: value]
+				   action: @selector(chooseOption:) in: v];
+	  [p setTag: (NSInteger)i];
+	  [p setEnabled: usable];
+	  y += JIButtonHeight + JIRowGap;
+	}
     }
 
-  /* The servers. */
-  [v addSubview: JILabel(NSMakeRect(0, y, width - JIButtonWidth - 8, 18),
-			 [NSString stringWithFormat: NBIMEString(@"Mozc: %@"), [self _stateOf: @"mozc"]],
+  /* The server. */
+  NSString *state = _changingTo ? NBIMEString(@"starting...")
+    : !NBIMETurnedOn() ? NBIMEString(@"not in use") : [self _stateOf: chosen];
+  [v addSubview: JILabel(NSMakeRect(0, y + 3, width - JIButtonWidth - 8, 18),
+			 [NSString stringWithFormat: @"%@: %@", NBIMEEngineName(chosen), state],
 			 JISmallFont())];
-  NSButton *restart =
-    [self _button: NSMakeRect(width - JIButtonWidth, y + 4, JIButtonWidth, JIButtonHeight)
-	     type: NSMomentaryPushInButton title: NBIMEString(@"Restart") state: NO
-	   action: @selector(restartServers:) in: v];
-  [restart setEnabled: NBIMETurnedOn()];
-  y += 18;
-  if (haveAzooKey)
-    [v addSubview: JILabel(NSMakeRect(0, y, width - JIButtonWidth - 8, 18),
-			   [NSString stringWithFormat: NBIMEString(@"azooKey: %@"), [self _azookeyState]],
-			   JISmallFont())];
-  if (haveAzooKey || !haveShunti)	/* the button is two lines high */
-    y += 18;
-  if (haveShunti)
-    {
-      [v addSubview: JILabel(NSMakeRect(0, y, width - JIButtonWidth - 8, 18),
-			     [NSString stringWithFormat: NBIMEString(@"shunti: %@"), [self _stateOf: @"shunti"]],
-			     JISmallFont())];
-      y += 18;
-    }
+  [[self _button: NSMakeRect(width - JIButtonWidth, y, JIButtonWidth, JIButtonHeight)
+	    type: NSMomentaryPushInButton title: NBIMEString(@"Restart") state: NO
+	  action: @selector(restartServers:) in: v]
+    setEnabled: NBIMETurnedOn() && _changingTo == nil];
+  y += JIButtonHeight;
 
   [v setFrameSize: NSMakeSize(width, y)];
   return v;
@@ -632,16 +606,6 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
 /* ------------------------------------------------------------------ */
 /* Actions                                                             */
 
-- (void) _setEngine: (NSString *)engine
-{
-  NBIMESetSetting(@"Engine", engine);
-  [[NSDistributedNotificationCenter defaultCenter]
-    postNotificationName: NBIMESetEngineRequest object: nil
-		userInfo: [NSDictionary dictionaryWithObject: engine forKey: @"Engine"]
-      deliverImmediately: YES];
-  [self _reload];
-}
-
 - (void) toggleTurnedOn: (id)sender
 {
   if (!NBIMESetTurnedOn([sender state] == NSOnState))
@@ -650,35 +614,45 @@ add_note(NSView *view, CGFloat x, CGFloat y, CGFloat width, NSString *text)
   [self _reload];
 }
 
-- (void) chooseAzooKey: (id)sender { [self _setEngine: @"azookey"]; }
-- (void) chooseMozc: (id)sender { [self _setEngine: @"mozc"]; }
-- (void) chooseShunti: (id)sender { [self _setEngine: @"shunti"]; }
-
-- (void) toggleZenzai: (id)sender
+- (void) chooseEngine: (id)sender
 {
-  BOOL on = [sender state] == NSOnState;
-  NBIMESetSetting(@"Zenzai", [NSNumber numberWithBool: on]);
-  NBIMEEngineRequest(@"azookey", on ? @"ZENZAI\ton" : @"ZENZAI\toff");
+  NSString *engine = [_engines objectAtIndex: [sender tag]];
+  if (_changingTo != nil)
+    return;
+  if ([engine isEqualToString: NBIMESetting(@"Engine")])
+    {
+      _shown = nil;		/* the click turned it off */
+      [self _reload];
+      return;
+    }
+  NSString *name = NBIMEEngineName(engine);
+  _changingTo = engine;
+  [self _reload];
+  NBIMEChooseEngine(engine, ^(BOOL ok) {
+      _changingTo = nil;
+      _shown = nil;
+      [self _reload];
+      if (!ok)
+	NSRunAlertPanel(NBIMEString(@"The Engine Did Not Start"),
+			NBIMEString(@"%@ did not answer. The engine from before stays in use."),
+			@"OK", nil, nil, name);
+    });
+}
+
+- (void) toggleOption: (id)sender
+{
+  NBIMESetEngineOption(NBIMESetting(@"Engine"), [_options objectAtIndex: [sender tag]],
+		       [NSNumber numberWithBool: [sender state] == NSOnState]);
   [self _reload];
 }
 
-- (void) chooseModel: (id)sender
+- (void) chooseOption: (id)sender
 {
-  NSString *model = JIModels[[sender indexOfSelectedItem]];
-  if ([model isEqualToString: NBIMESetting(@"ZenzaiModel")])
-    return;
-  if (!model_installed(model))
-    {
-      NSRunAlertPanel(NBIMEString(@"Model Not Found"),
-		      NBIMEString(@"%1$@/engines/azookey/models has no v3.2-%2$@.gguf."),
-		      @"OK", nil, nil, NBIMEProgramDir(), model);
-      [self _rebuild];
-      return;
-    }
-  NBIMESetSetting(@"ZenzaiModel", model);
-  /* The model is loaded when azooKey starts. */
-  if (NBIMETurnedOn())
-    NBIMERunStartScript(@"restart");
+  NSDictionary *o = [_options objectAtIndex: [sender tag]];
+  NSString *value = [[[o objectForKey: @"Choices"] objectAtIndex: [sender indexOfSelectedItem]]
+		      objectForKey: @"Value"];
+  if (![value isEqual: NBIMEEngineOptionValue(o)])
+    NBIMESetEngineOption(NBIMESetting(@"Engine"), o, value);
   [self _reload];
 }
 

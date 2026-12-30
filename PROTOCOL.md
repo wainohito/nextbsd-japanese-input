@@ -7,6 +7,8 @@ stream socket:
 
 e.g. `/tmp/nbime-5000/mozc.sock`, `/tmp/nbime-5000/azookey.sock`.
 
+How an engine is installed and started is in [ENGINES.md](ENGINES.md).
+
 Requests and replies are UTF-8 lines ending in `\n`. Fields are separated by
 `\t`; clients replace tabs and newlines inside fields with spaces. A client
 may send several requests on one connection.
@@ -58,7 +60,8 @@ it) as the left context.
     ZENZAI <TAB> on|off -> OK <TAB> zenzai=on|off
 
 Zenzai can be switched while the server runs (the model stays loaded);
-`none` means no model was given (`--zenz`). The Dock extra uses these.
+`none` means no model was given (`--zenz`). The settings use ZENZAI, which
+azooKey's engine.plist names.
 
 ## USERDICT (v2)
 

@@ -1,0 +1,2 @@
+#!/bin/sh
+exec "$NBIME_DIR/bin/nbime-mozc" -m "$NBIME_ENGINE/mozc_server"

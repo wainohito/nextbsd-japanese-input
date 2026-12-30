@@ -1,8 +1,8 @@
 /* JapaneseInput.dockextra: NBInputMethod's tile in the Dock (or its item
    in the menu bar). Shows the mode of the app in front ("あ" Japanese,
    "A" direct; dimmed when that app has no Japanese input). A click opens
-   a panel, like the Sound extra's, with the mode, the engine, Zenzai,
-   the servers and the settings app; a right click (and the menu bar)
+   a panel, like the Sound extra's, with the mode, live conversion, the
+   engine and the settings app, and the server only when it has stopped; a right click (and the menu bar)
    gives the same as a menu.
 
    It runs inside the Dock. The apps tell it their state through
@@ -32,7 +32,6 @@
 #define PXRowHeight 22.0	/* METRICS_TEXT_INPUT_FIELD_HEIGHT */
 #define PXCheckHeight 18.0	/* METRICS_RADIO_BUTTON_SIZE */
 #define PXCheckLine 22.0	/* METRICS_RADIO_BUTTON_LINE_SPACING + room */
-#define PXIndent 20.0
 #define PXContentWidth 236.0
 #define PXButtonWidth 80.0
 
@@ -55,9 +54,9 @@
   NSString *_app;
 
   NSPanel *_panel;
-  NSTextField *_modeLabel, *_serverLabel;
-  NSButton *_japanese, *_direct, *_mozc, *_azookey, *_shunti, *_zenzai;
-  NSButton *_restart, *_settings;
+  NSArray *_engines;	/* the panel's popup, in order */
+  NSString *_changingTo;	/* its server is starting */
+  NSString *_failed;	/* its server didn't start */
 }
 
 - (id) initWithDockHost: (id)host
@@ -194,11 +193,7 @@ plate_rect(NSRect cell)
 
 - (NSString *) _engineTitle
 {
-  if ([[self _engine] isEqualToString: @"azookey"])
-    return [NBIMESetting(@"Zenzai") boolValue] ? @"azooKey + Zenzai" : @"azooKey";
-  if ([[self _engine] isEqualToString: @"shunti"])
-    return @"shunti";
-  return @"Mozc";
+  return NBIMEEngineName([self _engine]);
 }
 
 - (NSString *) _modeTitle
@@ -265,103 +260,120 @@ japanese_title(NSString *sep)
   return [NSString stringWithFormat: NBIMEString(@"Hiragana%@"), [NSString stringWithFormat: sep, key]];
 }
 
-- (void) _makePanel
+/* What the panel has now: the same height for any number of engines. */
+- (NSView *) _panelView
 {
   NSFont *small = [NSFont systemFontOfSize: [NSFont smallSystemFontSize]];
   NBFlippedView *v = [[NBFlippedView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)];
   CGFloat w = PXContentWidth, x = PXMargin, y = PXTopMargin;
+  NSButton *b;
 
-  _modeLabel = label(NSMakeRect(x, y, w, PXRowHeight), NBIMEString(@"Mode"), nil);
-  [v addSubview: _modeLabel];
+  [v addSubview: label(NSMakeRect(x, y, w, PXRowHeight),
+		       _haveClient ? [NSString stringWithFormat: NBIMEString(@"Mode (%@)"), _app]
+				   : NBIMEString(@"Mode (not in this app)"), nil)];
   y += PXRowHeight + PXLabelGap;
-  _japanese = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSRadioButton
-		      title: japanese_title(@"   %@") action: @selector(chooseJapanese:) in: v];
+  b = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSRadioButton
+	      title: japanese_title(@"   %@") action: @selector(chooseJapanese:) in: v];
+  [b setEnabled: _haveClient];
+  [b setState: (_haveClient && _enabled) ? NSOnState : NSOffState];
   y += PXCheckLine;
-  _direct = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSRadioButton
-		    title: NBIMEString(@"Direct input") action: @selector(chooseDirect:) in: v];
+  b = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSRadioButton
+	      title: NBIMEString(@"Direct input") action: @selector(chooseDirect:) in: v];
+  [b setEnabled: _haveClient];
+  [b setState: (_haveClient && !_enabled) ? NSOnState : NSOffState];
+  y += PXCheckHeight + PXStackGap;
+
+  b = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSSwitchButton
+	      title: NBIMEString(@"Live conversion") action: @selector(toggleLive:) in: v];
+  [b setState: [NBIMESetting(@"LiveConversion") boolValue] ? NSOnState : NSOffState];
   y += PXCheckHeight + PXStackGap;
 
   [v addSubview: label(NSMakeRect(x, y, w, PXRowHeight), NBIMEString(@"Conversion Engine"), nil)];
   y += PXRowHeight + PXLabelGap;
-  _mozc = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSRadioButton
-		  title: NBIMEString(@"Mozc (standard)") action: @selector(chooseEngine:) in: v];
-  y += PXCheckLine;
-  _azookey = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSRadioButton
-		     title: NBIMEString(@"azooKey (smarter)") action: @selector(chooseEngine:) in: v];
-  y += PXCheckLine;
-  _zenzai = [self _button: NSMakeRect(x + PXIndent, y, w - PXIndent, PXCheckHeight)
-		     type: NSSwitchButton title: NBIMEString(@"Zenzai (uses context)")
-		   action: @selector(toggleZenzai:) in: v];
-  if (NBIMEEngineInstalled(@"shunti"))
-    {
-      y += PXCheckLine;
-      _shunti = [self _button: NSMakeRect(x, y, w, PXCheckHeight) type: NSRadioButton
-			title: NBIMEString(@"shunti (accurate)") action: @selector(chooseEngine:) in: v];
-    }
-  y += PXCheckHeight + PXStackGap;
-
-  _serverLabel = label(NSMakeRect(x, y + 3, w - PXButtonWidth - 8, PXRowHeight - 4),
-		       NBIMEString(@"Servers"), small);
-  [v addSubview: _serverLabel];
-  _restart = [self _button: NSMakeRect(x + w - PXButtonWidth, y, PXButtonWidth, PXRowHeight)
-		      type: NSMomentaryPushInButton title: NBIMEString(@"Restart")
-		    action: @selector(restartServers:) in: v];
+  NSString *engine = _changingTo ? _changingTo : [self _engine];
+  _engines = NBIMEEngines();
+  NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame: NSMakeRect(x, y, w, PXRowHeight)
+						   pullsDown: NO];
+  for (NSString *e in _engines)
+    [popup addItemWithTitle: NBIMEEngineName(e)];
+  NSUInteger at = [_engines indexOfObject: engine];
+  if (at != NSNotFound)
+    [popup selectItemAtIndex: (NSInteger)at];
+  [popup setTarget: self];
+  [popup setAction: @selector(chooseEngine:)];
+  [popup setEnabled: _changingTo == nil];
+  [v addSubview: popup];
   y += PXRowHeight;
+
+  /* The server, when there is something to say. */
+  NSString *name = NBIMEEngineName(engine), *state = nil;
+  BOOL stopped = NO;
+  if (_changingTo != nil)
+    state = [NSString stringWithFormat: NBIMEString(@"%@: starting..."), name];
+  else if (_failed != nil)
+    state = [NSString stringWithFormat: NBIMEString(@"%@ did not start"), NBIMEEngineName(_failed)];
+  else if ((stopped = ![self _serverUp]))
+    state = [NSString stringWithFormat: NBIMEString(@"%@: stopped"), name];
+  if (state != nil)
+    {
+      y += PXLabelGap;
+      [v addSubview: label(NSMakeRect(x, y + 3, w - (stopped ? PXButtonWidth + 8 : 0), PXRowHeight - 4),
+			   state, small)];
+      if (stopped)
+	[self _button: NSMakeRect(x + w - PXButtonWidth, y, PXButtonWidth, PXRowHeight)
+		 type: NSMomentaryPushInButton title: NBIMEString(@"Start")
+	       action: @selector(startServer:) in: v];
+      y += PXRowHeight;
+    }
 
   if ([self _settingsItem] != nil)
     {
       y += PXStackGap;
-      _settings = [self _button: NSMakeRect(x, y, w, PXRowHeight)
-			   type: NSMomentaryPushInButton title: NBIMEString(@"Open Japanese Input Settings...")
-			 action: @selector(openSettings:) in: v];
+      [self _button: NSMakeRect(x, y, w, PXRowHeight)
+	       type: NSMomentaryPushInButton title: NBIMEString(@"Open Japanese Input Settings...")
+	     action: @selector(openSettings:) in: v];
       y += PXRowHeight;
     }
   y += PXBottomMargin;
+  [v setFrameSize: NSMakeSize(PXContentWidth + 2 * PXMargin, y)];
+  return v;
+}
 
-  NSSize size = NSMakeSize(PXContentWidth + 2 * PXMargin, y);
-  [v setFrameSize: size];
-  _panel = [[NSPanel alloc] initWithContentRect: NSMakeRect(0, 0, size.width, size.height)
-				      styleMask: NSTitledWindowMask | NSClosableWindowMask
-						 | NSUtilityWindowMask
-					backing: NSBackingStoreBuffered
-					  defer: NO];
-  [_panel setTitle: NBIMEString(@"Japanese Input")];
-  [_panel setReleasedWhenClosed: NO];
-  [_panel setHidesOnDeactivate: YES];
-  [_panel setFloatingPanel: YES];
+- (BOOL) _serverUp
+{
+  return NBIMEEngineRequest([self _engine], @"PING") != nil;
+}
+
+/* Puts the panel's view in, at the place the Dock gives a panel its size. */
+- (void) _fillPanel
+{
+  NSView *v = [self _panelView];
+  NSSize size = [v frame].size;
+  if (_panel == nil)
+    {
+      _panel = [[NSPanel alloc] initWithContentRect: NSMakeRect(0, 0, size.width, size.height)
+					  styleMask: NSTitledWindowMask | NSClosableWindowMask
+						     | NSUtilityWindowMask
+					    backing: NSBackingStoreBuffered
+					      defer: NO];
+      [_panel setTitle: NBIMEString(@"Japanese Input")];
+      [_panel setReleasedWhenClosed: NO];
+      [_panel setHidesOnDeactivate: YES];
+      [_panel setFloatingPanel: YES];
+    }
+  NSSize framed = [_panel frameRectForContentRect: NSMakeRect(0, 0, size.width, size.height)].size;
+  BOOL sized = NSEqualSizes(framed, [_panel frame].size);
   [_panel setContentView: v];
+  if (!sized || ![_panel isVisible])
+    [_panel setFrame: [_host dockExtra: self panelFrameForSize: framed]
+	     display: [_panel isVisible]];
+  [v setNeedsDisplay: YES];
 }
 
 - (void) _updatePanel
 {
-  if (![_panel isVisible])
-    return;
-  [_japanese setTitle: japanese_title(@"   %@")];
-  NSString *engine = [self _engine];
-  BOOL azookey = [engine isEqualToString: @"azookey"];
-  NSString *zenzai = NBIMEZenzaiState();
-  BOOL mozcUp = NBIMEEngineRequest(@"mozc", @"PING") != nil;
-
-  [_modeLabel setStringValue: _haveClient
-	      ? [NSString stringWithFormat: NBIMEString(@"Mode (%@)"), _app]
-	      : NBIMEString(@"Mode (not in this app)")];
-  [_japanese setEnabled: _haveClient];
-  [_direct setEnabled: _haveClient];
-  [_japanese setState: (_haveClient && _enabled) ? NSOnState : NSOffState];
-  [_direct setState: (_haveClient && !_enabled) ? NSOnState : NSOffState];
-
-  [_azookey setState: azookey ? NSOnState : NSOffState];
-  [_mozc setState: [engine isEqualToString: @"mozc"] ? NSOnState : NSOffState];
-  [_shunti setState: [engine isEqualToString: @"shunti"] ? NSOnState : NSOffState];
-  [_mozc setEnabled: NBIMEEngineInstalled(@"mozc")];
-  [_azookey setEnabled: NBIMEEngineInstalled(@"azookey")];
-  [_zenzai setEnabled: azookey && zenzai != nil && ![zenzai isEqualToString: @"none"]];
-  [_zenzai setState: [zenzai isEqualToString: @"on"] ? NSOnState : NSOffState];
-
-  BOOL up = azookey ? zenzai != nil : [engine isEqualToString: @"mozc"] ? mozcUp
-    : NBIMEEngineRequest(engine, @"PING") != nil;
-  [_serverLabel setStringValue: up ? NBIMEString(@"Servers: running") : NBIMEString(@"Servers: stopped")];
-  [_restart setTitle: up ? NBIMEString(@"Restart") : NBIMEString(@"Start")];
+  if ([_panel isVisible])
+    [self _fillPanel];
 }
 
 - (void) _showPanel
@@ -371,12 +383,9 @@ japanese_title(NSString *sep)
       [_panel orderOut: self];
       return;
     }
-  if (_panel == nil)
-    [self _makePanel];
-  [_panel setFrame: [_host dockExtra: self panelFrameForSize: [_panel frame].size]
-	   display: NO];
+  _failed = nil;
+  [self _fillPanel];
   [_panel orderFront: self];
-  [self _updatePanel];
   [NSApp activateIgnoringOtherApps: YES];
   [_panel makeKeyAndOrderFront: self];
 }
@@ -442,44 +451,21 @@ check_image(void)
 
   /* Engine. */
   [menu addItem: [NSMenuItem separatorItem]];
-  NSString *engine = [self _engine];
-  BOOL azookey = [engine isEqualToString: @"azookey"];
-  BOOL mozcUp = NBIMEEngineRequest(@"mozc", @"PING") != nil;
-  NSString *zenzai = NBIMEZenzaiState();
-  if (NBIMEEngineInstalled(@"mozc"))
+  NSString *engine = _changingTo ? _changingTo : [self _engine];
+  for (NSString *e in NBIMEEngines())
     {
-      item = [self _add: menu title: mozcUp ? NBIMEString(@"Mozc (standard)") : NBIMEString(@"Mozc (standard) - stopped")
-		 action: @selector(chooseEngine:)];
-      [item setRepresentedObject: @"mozc"];
-      [item setState: [engine isEqualToString: @"mozc"] ? NSOnState : NSOffState];
+      item = [self _add: menu title: NBIMEEngineName(e)
+		 action: _changingTo == nil ? @selector(chooseEngine:) : NULL];
+      [item setRepresentedObject: e];
+      [item setState: [e isEqualToString: engine] ? NSOnState : NSOffState];
     }
-  if (NBIMEEngineInstalled(@"azookey"))
-    {
-      item = [self _add: menu title: zenzai ? NBIMEString(@"azooKey (smarter)") : NBIMEString(@"azooKey (smarter) - stopped")
-		 action: @selector(chooseEngine:)];
-      [item setRepresentedObject: @"azookey"];
-      [item setState: azookey ? NSOnState : NSOffState];
-
-      /* Zenzai: azooKey's neural re-ranking, when a model is loaded. */
-      BOOL hasModel = zenzai != nil && ![zenzai isEqualToString: @"none"];
-      item = [self _add: menu title: NBIMEString(@"Zenzai (uses context)")
-		 action: hasModel && azookey ? @selector(toggleZenzai:) : NULL];
-      [item setState: [zenzai isEqualToString: @"on"] ? NSOnState : NSOffState];
-    }
-  BOOL shuntiUp = NO;
-  if (NBIMEEngineInstalled(@"shunti"))
-    {
-      shuntiUp = NBIMEEngineRequest(@"shunti", @"PING") != nil;
-      item = [self _add: menu title: shuntiUp ? NBIMEString(@"shunti (accurate)") : NBIMEString(@"shunti (accurate) - stopped")
-		 action: @selector(chooseEngine:)];
-      [item setRepresentedObject: @"shunti"];
-      [item setState: [engine isEqualToString: @"shunti"] ? NSOnState : NSOffState];
-    }
-  BOOL up = azookey ? zenzai != nil : [engine isEqualToString: @"shunti"] ? shuntiUp : mozcUp;
+  if (_changingTo == nil && ![self _serverUp])
+    [self _add: menu title: [NSString stringWithFormat: NBIMEString(@"Start %@"), NBIMEEngineName(engine)]
+	action: @selector(startServer:)];
 
   [menu addItem: [NSMenuItem separatorItem]];
-  [self _add: menu title: up ? NBIMEString(@"Restart Servers") : NBIMEString(@"Start Servers")
-      action: @selector(restartServers:)];
+  item = [self _add: menu title: NBIMEString(@"Live conversion") action: @selector(toggleLive:)];
+  [item setState: [NBIMESetting(@"LiveConversion") boolValue] ? NSOnState : NSOffState];
 
   item = [self _settingsItem];
   if (item != nil)
@@ -510,37 +496,42 @@ check_image(void)
 - (void) chooseJapanese: (id)sender { [self _setMode: YES]; }
 - (void) chooseDirect: (id)sender { [self _setMode: NO]; }
 
+/* From the menu (the item has the engine) or the panel's popup. */
 - (void) chooseEngine: (id)sender
 {
-  NSString *engine = [sender respondsToSelector: @selector(representedObject)]
-    ? [sender representedObject] : nil;
-  if (engine == nil)
-    engine = (sender == _azookey) ? @"azookey"
-      : (sender == _shunti && _shunti != nil) ? @"shunti" : @"mozc";
-  NBIMESetSetting(@"Engine", engine);
-  [[NSDistributedNotificationCenter defaultCenter]
-    postNotificationName: NBIMESetEngineRequest object: nil
-		userInfo: [NSDictionary dictionaryWithObject: engine forKey: @"Engine"]
-      deliverImmediately: YES];
-  [_host dockExtraNeedsDisplay: self];
+  NSString *engine = [sender isKindOfClass: [NSPopUpButton class]]
+    ? [_engines objectAtIndex: [sender indexOfSelectedItem]] : [sender representedObject];
+  if (_changingTo != nil || [engine isEqualToString: [self _engine]])
+    return;
+  _failed = nil;
+  _changingTo = engine;
+  [self _updatePanel];
+  NBIMEChooseEngine(engine, ^(BOOL ok) {
+      _changingTo = nil;
+      _failed = ok ? nil : engine;
+      [_host dockExtraNeedsDisplay: self];
+      [self _updatePanel];
+    });
+}
+
+- (void) toggleLive: (id)sender
+{
+  NBIMESetSetting(@"LiveConversion",
+		  [NSNumber numberWithBool: ![NBIMESetting(@"LiveConversion") boolValue]]);
   [self _updatePanel];
 }
 
-- (void) toggleZenzai: (id)sender
+- (void) startServer: (id)sender
 {
-  /* The panel's checkbox has already changed; the menu item not. */
-  BOOL on = (sender == _zenzai) ? [sender state] == NSOnState
-				: [sender state] != NSOnState;
-  NBIMESetSetting(@"Zenzai", [NSNumber numberWithBool: on]);
-  NBIMEEngineRequest(@"azookey", on ? @"ZENZAI\ton" : @"ZENZAI\toff");
+  _changingTo = [self _engine];
+  _failed = nil;
   [self _updatePanel];
-}
-
-- (void) restartServers: (id)sender
-{
-  NBIMERunStartScript(@"restart");
-  [_serverLabel setStringValue: NBIMEString(@"Servers: starting...")];
-  [self performSelector: @selector(_updatePanel) withObject: nil afterDelay: 3.0];
+  NSString *engine = _changingTo;
+  NBIMEChooseEngine(engine, ^(BOOL ok) {
+      _changingTo = nil;
+      _failed = ok ? nil : engine;
+      [self _updatePanel];
+    });
 }
 
 - (void) openSettings: (id)sender

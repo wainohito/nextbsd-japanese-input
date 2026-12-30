@@ -121,8 +121,30 @@ main(int argc, char **argv)
 		   [v bounds].size.width, [v bounds].size.height);
 	  }
 
+      /* The menu's engines: to another one and back, with the servers. */
+      NSString *first = nil;
+      for (int turn = 0; turn < 2; turn++)
+	{
+	  NSMenuItem *pick = nil;
+	  for (NSMenuItem *i in [[extra menuForEvent: nil] itemArray])
+	    if ([i representedObject] != nil)
+	      {
+		if ([i state] == NSOnState && first == nil)
+		  first = [i representedObject];
+		else if (turn == 0 ? [i state] != NSOnState && pick == nil
+				   : [[i representedObject] isEqual: first])
+		  pick = i;
+	      }
+	  if (pick == nil)
+	    break;
+	  [NSApp sendAction: [pick action] to: [pick target] from: pick];
+	  for (int n = 0; n < 8; n++)
+	    spin();
+	  printf("== chose %s: %s\n", [[pick title] UTF8String], [[extra toolTip] UTF8String]);
+	}
+
       /* The check mark, magnified on the menu's background. */
-      NSImage *check = [[[extra menuForEvent: nil] itemAtIndex: 3] onStateImage];
+      NSImage *check = [[[extra menuForEvent: nil] itemAtIndex: 0] onStateImage];
       NSImage *big = [[NSImage alloc] initWithSize: NSMakeSize(48, 48)];
       [big lockFocus];
       [[NSColor controlBackgroundColor] set];

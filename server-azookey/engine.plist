@@ -1,0 +1,31 @@
+{
+  Format = 1;
+  Type = converter;
+  Order = 30;
+  Name = "azooKey";
+  Summary = { en = "Converts by context, slower."; ja = "文脈で補正。やや遅い"; };
+  Memory = 150;
+  License = "MIT";
+  Options = (
+    {
+      Key = Zenzai;
+      Type = switch;
+      Default = YES;
+      Title = { en = "Zenzai (a neural model corrects by context)"; ja = "Zenzai (AI で文脈を考慮して変換を補正)"; };
+      Request = "ZENZAI\t%@";
+    },
+    {
+      Key = ZenzaiModel;
+      Type = choice;
+      Default = small;
+      Requires = Zenzai;
+      Title = { en = "Model:"; ja = "モデル:"; };
+      Choices = (
+	{ Value = small; File = "models/v3.2-small.gguf";
+	  Title = { en = "small (accurate, 70 MB)"; ja = "small (高精度、約 70 MB)"; }; },
+	{ Value = xsmall; File = "models/v3.2-xsmall.gguf";
+	  Title = { en = "xsmall (light, 20 MB)"; ja = "xsmall (軽量、約 20 MB)"; }; }
+      );
+    }
+  );
+}

@@ -24,7 +24,7 @@ an engine or learned.
 - **NBInputMethod.bundle**：GNUstep のアプリ（TextEdit、Workspace など）で日本語を入力します。アプリにもライブラリにも手を入れずに、GSAppKitUserBundles で読み込まれます。使うかどうかはユーザごとで、設定のアプリの「日本語入力を使う」で切り替えます。使わないユーザのアプリには読み込まれず、変換サーバも Dock のタイルも動きません。
 - **JapaneseInput.dockextra**：Dock の入力のタイルです。前面のアプリの入力モード（あ／A）を表示します。クリックするとパネル、右クリックするとメニューが出て、モードと変換エンジンを切り替えます。
 - **JapaneseInput.app**：設定のアプリです（変換、入力、辞書と学習）。
-- **変換サーバ**：nbime-mozc（[Mozc](https://github.com/google/mozc)。標準。速くて軽い）と nbime-azookey（[azooKey](https://github.com/azooKey/AzooKeyKanaKanjiConverter) と Zenzai。賢い。なくてもかまいません）と nbime-shunti（[shuntelligence](https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/releases/tag/shuntelligence-open-v2)。小さな AI モデルで高精度。なくてもかまいません）。どれも別のプロセスで動きます。
+- **変換サーバ**：nbime-mozc（[Mozc](https://github.com/google/mozc)。標準。速くて軽い）と nbime-azookey（[azooKey](https://github.com/azooKey/AzooKeyKanaKanjiConverter) と Zenzai。賢い。なくてもかまいません）と nbime-shunti（[shuntelligence](https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/releases/tag/shuntelligence-open-v2)。小さな AI モデルで高精度。なくてもかまいません）。別のプロセスで、選んだものだけが動きます。エンジンは `engines` にフォルダを置くだけで増やせます（[ENGINES.md](ENGINES.md)）。
 - **Browser.app と Terminal.app**：NextBSD の WebKit（GNUstep の層）と Terminal に、入力メソッドを受け取る変更を加えたものです（`webkit-gnustep/`、`terminal/`）。変更はパッチの形で置いてあり、NextBSD に提案する予定です（[nextbsd/nextbsd#903](https://github.com/nextbsd/nextbsd/issues/903)）。
 
 ### キー
@@ -93,7 +93,7 @@ in Browser.app and Terminal.app take it with the patches in
    NBEngineClient   UNIX socket client (PROTOCOL.md)
    │  CONVERT <left context> <kana>
    ▼
- engine servers, one process each (/tmp/nbime-<uid>/<engine>.sock)
+ the engine chosen, a server (/tmp/nbime-<uid>/<engine>.sock)
    nbime-mozc      C, drives a mozc_server of its own          ~5 ms, ~30 MB
    nbime-shunti    C++, shuntelligence                         ~12 ms, ~130 MB
    nbime-azookey   Swift, AzooKeyKanaKanjiConverter + Zenzai   ~50 ms, ~150 MB
@@ -235,14 +235,24 @@ sequences unchanged), a commit is sent as typed, and the preedit is drawn
 over the cursor cell by cell. Control keys go straight to the shell,
 except while composing and Ctrl+Space.
 
-### How the servers start
+### The engines and their servers
 
-Each server runs under daemon(8), which starts it again 2 s after it
+An engine describes itself in engines/NAME/engine.plist, and
+engines/NAME/start becomes its server: [ENGINES.md](ENGINES.md). The
+settings and the Dock show what is there; the code names none but mozc,
+the default. Where the chosen one isn't installed, mozc is used, or else
+the first by name.
+
+Only the chosen one runs. Changing engines (NBIMEChooseEngine) starts the
+new server, waits until it answers, moves the setting and the apps over,
+and then stops the other; when it doesn't answer, everything stays as it
+was. test/switchtest goes through them all.
+
+The server runs under daemon(8), which starts it again 2 s after it
 exits (logs: ~/Library/Logs/NBIME-*.log, pid files in /tmp/nbime-UID).
 nbime-start.sh is run by the Dock extra when the Dock starts (so at
 login), by the IME when it can't reach a server (at most every 30 s; it
-then waits up to 3 s), and by the restart items of the Dock extra and the
-app. It is not a LaunchAgent yet: launchd gives graphical logins no
+then waits up to 3 s), and by the settings app and the Dock extra. It is not a LaunchAgent yet: launchd gives graphical logins no
 per-user session (nextbsd/nextbsd-userland#372).
 
 nbime-start.sh takes its directory from where it is: the programs can
@@ -252,9 +262,9 @@ also live in /Local/Library/NBIME for every user. NBIMEProgramDir() picks
 ### Settings
 
 All in the defaults domain `org.nextbsd.NBInputMethod`, shared by every
-app (shared/NBIMEShared.h lists them): Engine (mozc | azookey | shunti), Zenzai,
-ZenzaiModel (small | xsmall), Punctuation, FullWidthSpace,
-StartInJapanese, CommandTap, Learning, ToggleKey, ExcludedApps. A change
+app (shared/NBIMEShared.h lists them): Engine, Punctuation, FullWidthSpace,
+StartInJapanese, LiveConversion, CommandTap, Learning, ToggleKey, ExcludedApps, and the engines' own (azooKey: Zenzai,
+ZenzaiModel). A change
 posts `org.nextbsd.NBInputMethod.settingsChanged`; apps apply it at once.
 An app's own `NBIMEngine` default overrides Engine (the tests use it).
 The mode (あ / A) is per app. `defaults write TextEdit NBIMDebug YES` logs
@@ -283,6 +293,7 @@ synthetic input from outside):
 gmake -C test
 test/obj/nbimetest ~/Library/Bundles/NBInputMethod.bundle     # NSTextView
 test/obj/turnontest                                            # on and off for this user
+test/obj/switchtest                                            # from engine to engine
 test/obj/enginestest ~/Library/DockExtras/JapaneseInput.dockextra yes  # or no, when it's off
 test/obj/docktest ~/Library/DockExtras/JapaneseInput.dockextra # stand-in Dock
 test/obj/webimetest ~/Library/Bundles/NBInputMethod.bundle    # WebView
@@ -301,10 +312,6 @@ session: the reading, Space, and Shift with the arrows for the segments'
 lengths. Mozc keeps no history: learning is the IME's (above).
 get-mozc.sh takes mozc_server from FreeBSD's ja-mozc-server package
 (amd64 and arm64), checked by its SHA-256; it runs on NextBSD as it is.
-
-Engine is mozc unless azookey or shunti is chosen. An engine that isn't installed
-gives way to the one that is, and anthy, the engine before Mozc, counts as
-mozc.
 
 ### The shunti server
 

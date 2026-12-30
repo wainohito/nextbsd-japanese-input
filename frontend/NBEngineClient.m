@@ -45,11 +45,11 @@
 
 - (NSString *) engine { return _engine; }
 
-/* No server to talk to: start them (nbime-start.sh starts only those
-   that aren't running), at most every 30 s. This conversion falls back to
+/* No server to talk to: start it (nbime-start.sh leaves one that runs
+   alone), at most every 30 s. This conversion falls back to
    kana; the next one finds the server. */
 static BOOL
-start_servers(void)
+start_server(NSString *engine)
 {
   static NSDate *last;
   @synchronized ([NBEngineClient class])	/* live conversion's thread too */
@@ -62,9 +62,9 @@ start_servers(void)
 					  @"bin/nbime-start.sh"];
   if (![[NSFileManager defaultManager] isExecutableFileAtPath: script])
     return NO;
-  NSLog(@"NBInputMethod: no engine server; starting them");
+  NSLog(@"NBInputMethod: no engine server; starting %@", engine);
   [NSTask launchedTaskWithLaunchPath: @"/bin/sh"
-			   arguments: [NSArray arrayWithObject: script]];
+			   arguments: [NSArray arrayWithObjects: script, @"start", engine, nil]];
   return YES;
 }
 
@@ -87,11 +87,11 @@ start_servers(void)
   setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
   if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0)
     {
-      /* Start the servers, and give this one up to 3 s (Mozc is up in
+      /* Start the server, and give it up to 3 s (Mozc is up in
 	 well under a second, azooKey in about one), so the first
 	 conversion isn't left in kana. */
       BOOL up = NO;
-      if (start_servers())
+      if (start_server(_engine))
 	for (int i = 0; i < 30 && !up; i++)
 	  {
 	    usleep(100000);

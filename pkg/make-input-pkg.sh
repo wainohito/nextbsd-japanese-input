@@ -77,6 +77,10 @@ fi
 install -m 755 "$SRC/server-mozc/nbime-mozc" "$SRC/nbime-start.sh" "$N/bin/"
 rm -rf "$N/engines/mozc"
 cp -R "$SRC/server-mozc/mozc" "$N/engines/mozc"
+for e in mozc azookey; do
+	install -m 644 "$SRC/server-$e/engine.plist" "$N/engines/$e/"
+	install -m 755 "$SRC/server-$e/start" "$N/engines/$e/"
+done
 
 # GNUstep parts, from the build trees.
 mkdir -p "$stage/Local/Library/Bundles" "$stage/Local/Library/DockExtras" \

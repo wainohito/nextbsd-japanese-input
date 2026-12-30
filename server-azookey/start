@@ -1,0 +1,17 @@
+#!/bin/sh
+# NBIME_ZENZ=small|xsmall|off: the Zenzai model to load, over the setting.
+setting() { defaults read org.nextbsd.NBInputMethod "$1" 2>/dev/null | sed 's/.* //'; }
+model=${NBIME_ZENZ:-$(setting ZenzaiModel)}
+on=$(setting Zenzai)
+# Swift's runtime, in a package. Only now: defaults doesn't run with it.
+[ -d "$NBIME_DIR/lib" ] && export LD_LIBRARY_PATH="$NBIME_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+[ "$model" != off ] || exec "$NBIME_DIR/bin/nbime-azookey"
+for m in "$model" small xsmall; do
+	f=$NBIME_ENGINE/models/v3.2-$m.gguf
+	[ -r "$f" ] || continue
+	case $on in
+	NO|0)	exec "$NBIME_DIR/bin/nbime-azookey" --zenz "$f" --zenzai-off ;;
+	*)	exec "$NBIME_DIR/bin/nbime-azookey" --zenz "$f" ;;
+	esac
+done
+exec "$NBIME_DIR/bin/nbime-azookey"

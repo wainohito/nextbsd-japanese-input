@@ -67,8 +67,6 @@ NBIMESettings(void)
 {
   NSMutableDictionary *s = [NSMutableDictionary dictionaryWithObjectsAndKeys:
     @"mozc", @"Engine",
-    [NSNumber numberWithBool: YES], @"Zenzai",
-    @"small", @"ZenzaiModel",
     [NSNumber numberWithInteger: NBIMEPunctuationJapanese], @"Punctuation",
     [NSNumber numberWithBool: YES], @"FullWidthSpace",
     [NSNumber numberWithBool: NO], @"StartInJapanese",
@@ -78,18 +76,16 @@ NBIMESettings(void)
     @"ctrl-space", @"ToggleKey",
     NBIMEDefaultExcludedApps(), @"ExcludedApps", nil];
   [s addEntriesFromDictionary: saved_settings()];
-  /* What there is of the engine chosen: Mozc took anthy's place, and one
-     that isn't installed gives way to one that is. */
+  /* What there is of the engine chosen (nbime-start.sh does the same). */
   NSString *engine = [s objectForKey: @"Engine"];
-  if (![NBIMEEngines() containsObject: engine])
+  if (!NBIMEEngineInstalled(engine))
     engine = @"mozc";
   if (!NBIMEEngineInstalled(engine))
-    for (NSString *other in NBIMEEngines())
-      if (NBIMEEngineInstalled(other))
-	{
-	  engine = other;
-	  break;
-	}
+    {
+      NSArray *names = [NBIMEEngines() sortedArrayUsingSelector: @selector(compare:)];
+      if ([names count] > 0)
+	engine = [names objectAtIndex: 0];
+    }
   [s setObject: engine forKey: @"Engine"];
   return s;
 }
@@ -281,14 +277,6 @@ NBIMEEngineRequest(NSString *engine, NSString *line)
   return n > 0 ? [NSString stringWithUTF8String: buf] : nil;
 }
 
-NSString *
-NBIMEZenzaiState(void)
-{
-  NSString *r = NBIMEEngineRequest(@"azookey", @"STATUS");
-  NSRange eq = [r rangeOfString: @"zenzai="];
-  return eq.location == NSNotFound ? nil : [r substringFromIndex: NSMaxRange(eq)];
-}
-
 /* The first folder with the engines in it, or nil. */
 static NSString *
 engines_dir(void)
@@ -313,33 +301,251 @@ NBIMEProgramDir(void)
 BOOL
 NBIMEEnginesInstalled(void)
 {
-  return engines_dir() != nil;
+  return engines_dir() != nil && [NBIMEEngines() count] > 0;
 }
 
-NSArray *
-NBIMEEngines(void)
+static NSString *
+engine_file(NSString *engine, NSString *file)
 {
-  return [NSArray arrayWithObjects: @"mozc", @"azookey", @"shunti", nil];
+  return [[[NBIMEProgramDir() stringByAppendingPathComponent: @"engines"]
+	    stringByAppendingPathComponent: engine] stringByAppendingPathComponent: file];
 }
 
 BOOL
 NBIMEEngineInstalled(NSString *engine)
 {
-  return [[NSFileManager defaultManager] isExecutableFileAtPath:
-    [NBIMEProgramDir() stringByAppendingPathComponent:
-      [@"bin/nbime-" stringByAppendingString: engine]]];
+  if (![engine isKindOfClass: [NSString class]] || [engine length] == 0)
+    return NO;
+  /* A name, not a path. */
+  for (NSUInteger i = 0; i < [engine length]; i++)
+    {
+      unichar c = [engine characterAtIndex: i];
+      if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'))
+	return NO;
+    }
+  NSFileManager *fm = [NSFileManager defaultManager];
+  return [fm isExecutableFileAtPath: engine_file(engine, @"start")]
+    && [fm isReadableFileAtPath: engine_file(engine, @"engine.plist")];
+}
+
+NSDictionary *
+NBIMEEngineInfo(NSString *engine)
+{
+  NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:
+				    engine_file(engine, @"engine.plist")];
+  return d ? d : [NSDictionary dictionary];
+}
+
+static NSInteger
+by_order(id a, id b, void *infos)
+{
+  NSDictionary *d = (__bridge NSDictionary *)infos;
+  NSInteger x = [[[d objectForKey: a] objectForKey: @"Order"] integerValue];
+  NSInteger y = [[[d objectForKey: b] objectForKey: @"Order"] integerValue];
+  return x < y ? NSOrderedAscending : x > y ? NSOrderedDescending : [a compare: b];
+}
+
+NSArray *
+NBIMEEngines(void)
+{
+  NSString *dir = [NBIMEProgramDir() stringByAppendingPathComponent: @"engines"];
+  NSMutableDictionary *infos = [NSMutableDictionary dictionary];
+  for (NSString *name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath: dir
+									      error: NULL])
+    {
+      if (!NBIMEEngineInstalled(name))
+	continue;
+      NSDictionary *info = NBIMEEngineInfo(name);
+      /* Another Type is for a newer version than this. */
+      if ([[info objectForKey: @"Type"] isEqual: @"converter"])
+	[infos setObject: info forKey: name];
+    }
+  return [[infos allKeys] sortedArrayUsingFunction: by_order context: (__bridge void *)infos];
+}
+
+NSString *
+NBIMEEngineText(id text)
+{
+  if ([text isKindOfClass: [NSDictionary class]])
+    {
+      /* The language of this bundle's own texts. */
+      id t = [text objectForKey: NBIMEString(@"en")];
+      text = t ? t : [text objectForKey: @"en"];
+    }
+  return [text isKindOfClass: [NSString class]] ? text : @"";
+}
+
+NSString *
+NBIMEEngineName(NSString *engine)
+{
+  NSString *name = NBIMEEngineText([NBIMEEngineInfo(engine) objectForKey: @"Name"]);
+  return [name length] > 0 ? name : engine;
+}
+
+NSString *
+NBIMEEngineSummary(NSString *engine)
+{
+  return NBIMEEngineText([NBIMEEngineInfo(engine) objectForKey: @"Summary"]);
+}
+
+NSInteger
+NBIMEEngineMemory(NSString *engine)
+{
+  id m = [NBIMEEngineInfo(engine) objectForKey: @"Memory"];
+  return [m respondsToSelector: @selector(integerValue)] ? [m integerValue] : 0;
+}
+
+/* The settings everyone shares: not an engine's to change. */
+static BOOL
+shared_key(NSString *key)
+{
+  return [[NSArray arrayWithObjects: @"Engine", @"Punctuation", @"FullWidthSpace",
+		   @"StartInJapanese", @"LiveConversion", @"CommandTap", @"Learning",
+		   @"ToggleKey", @"ExcludedApps", nil] containsObject: key];
+}
+
+NSArray *
+NBIMEEngineOptions(NSString *engine)
+{
+  NSMutableArray *out = [NSMutableArray array];
+  id options = [NBIMEEngineInfo(engine) objectForKey: @"Options"];
+  if (![options isKindOfClass: [NSArray class]])
+    return out;
+  for (NSDictionary *o in options)
+    {
+      if (![o isKindOfClass: [NSDictionary class]])
+	continue;
+      NSString *key = [o objectForKey: @"Key"], *type = [o objectForKey: @"Type"];
+      if (![key isKindOfClass: [NSString class]] || shared_key(key))
+	continue;
+      if ([type isEqual: @"switch"])
+	[out addObject: o];
+      else if ([type isEqual: @"choice"]
+	       && [[o objectForKey: @"Choices"] isKindOfClass: [NSArray class]])
+	{
+	  NSMutableArray *there = [NSMutableArray array];
+	  for (NSDictionary *c in [o objectForKey: @"Choices"])
+	    {
+	      if (![c isKindOfClass: [NSDictionary class]]
+		  || ![[c objectForKey: @"Value"] isKindOfClass: [NSString class]])
+		continue;
+	      NSString *file = [c objectForKey: @"File"];
+	      if (file == nil || [[NSFileManager defaultManager]
+				   fileExistsAtPath: engine_file(engine, file)])
+		[there addObject: c];
+	    }
+	  if ([there count] == 0)
+	    continue;
+	  NSMutableDictionary *usable = [NSMutableDictionary dictionaryWithDictionary: o];
+	  [usable setObject: there forKey: @"Choices"];
+	  [out addObject: usable];
+	}
+    }
+  return out;
+}
+
+id
+NBIMEEngineOptionValue(NSDictionary *option)
+{
+  id v = [saved_settings() objectForKey: [option objectForKey: @"Key"]];
+  if (v == nil)
+    v = [option objectForKey: @"Default"];
+  if ([[option objectForKey: @"Type"] isEqual: @"switch"])
+    return [NSNumber numberWithBool: [v boolValue]];
+  NSArray *values = [[option objectForKey: @"Choices"] valueForKey: @"Value"];
+  return [values containsObject: v] ? v : [values objectAtIndex: 0];
+}
+
+void
+NBIMESetEngineOption(NSString *engine, NSDictionary *option, id value)
+{
+  NBIMESetSetting([option objectForKey: @"Key"], value);
+  NSString *request = [option objectForKey: @"Request"];
+  if ([request isKindOfClass: [NSString class]])
+    {
+      NSString *v = [value isKindOfClass: [NSString class]] ? value
+	: [value boolValue] ? @"on" : @"off";
+      NBIMEEngineRequest(engine, [request stringByReplacingOccurrencesOfString: @"%@"
+								     withString: v]);
+    }
+  else if (NBIMETurnedOn())
+    NBIMERunStartScript(@"restart");
+}
+
+static NSTask *
+start_script_task(NSArray *args)
+{
+  NSString *script = [NBIMEProgramDir() stringByAppendingPathComponent:
+					  @"bin/nbime-start.sh"];
+  if (![[NSFileManager defaultManager] isExecutableFileAtPath: script])
+    return nil;
+  NSTask *task = [NSTask new];
+  [task setLaunchPath: @"/bin/sh"];
+  [task setArguments: [[NSArray arrayWithObject: script] arrayByAddingObjectsFromArray: args]];
+  return task;
+}
+
+/* The setting and the apps move to `engine`. */
+static void
+move_to_engine(NSString *engine)
+{
+  NBIMESetSetting(@"Engine", engine);
+  [[NSDistributedNotificationCenter defaultCenter]
+    postNotificationName: NBIMESetEngineRequest object: nil
+		userInfo: [NSDictionary dictionaryWithObject: engine forKey: @"Engine"]
+      deliverImmediately: YES];
+}
+
+void
+NBIMEChooseEngine(NSString *engine, void (^done)(BOOL ok))
+{
+  if (!NBIMEEngineInstalled(engine))
+    {
+      done(NO);
+      return;
+    }
+  /* No servers for someone who doesn't use Japanese input. */
+  if (!NBIMETurnedOn())
+    {
+      move_to_engine(engine);
+      done(YES);
+      return;
+    }
+  NSTask *task = start_script_task([NSArray arrayWithObjects: @"ready", engine, nil]);
+  if (task == nil)
+    {
+      done(NO);
+      return;
+    }
+  /* With a block: a class to observe with would be there twice in the Dock,
+     which loads both the IME and the extra. */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+  __block id observer = nil;
+  observer = [[NSNotificationCenter defaultCenter]
+    addObserverForName: NSTaskDidTerminateNotification object: task
+		 queue: nil		/* here: NSTask posts it on this thread */
+	    usingBlock: ^(NSNotification *n) {
+      [[NSNotificationCenter defaultCenter] removeObserver: observer];
+      observer = nil;
+      BOOL ok = [task terminationStatus] == 0;
+      if (ok)
+	{
+	  move_to_engine(engine);
+	  NBIMERunStartScript(@"only");
+	}
+      done(ok);
+    }];
+#pragma clang diagnostic pop
+  [task launch];
 }
 
 BOOL
 NBIMERunStartScript(NSString *arg)
 {
-  NSString *script = [NBIMEProgramDir() stringByAppendingPathComponent:
-					  @"bin/nbime-start.sh"];
-  if (![[NSFileManager defaultManager] isExecutableFileAtPath: script])
-    return NO;
-  [NSTask launchedTaskWithLaunchPath: @"/bin/sh"
-			   arguments: [NSArray arrayWithObjects: script, arg, nil]];
-  return YES;
+  NSTask *task = start_script_task(arg ? [NSArray arrayWithObject: arg] : [NSArray array]);
+  [task launch];
+  return task != nil;
 }
 
 BOOL

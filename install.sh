@@ -34,6 +34,12 @@ for b in $P/*.bundle; do
 	cp -R "$b" "$N/"
 done
 install -m 755 nbime-start.sh "$N/"
+for e in mozc shunti azookey; do
+	[ -x "$N/nbime-$e" ] || continue
+	mkdir -p "$N/../engines/$e"
+	install -m 644 "server-$e/engine.plist" "$N/../engines/$e/"
+	install -m 755 "server-$e/start" "$N/../engines/$e/"
+done
 export GNUSTEP_CONFIG_FILE=${GNUSTEP_CONFIG_FILE:-/var/run/loginwindow/GNUstep/GNUstep.conf}
 . /System/Library/Makefiles/GNUstep.sh
 # webkit-gnustep: WebKit.framework's GNUstep layer with the input method

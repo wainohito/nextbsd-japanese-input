@@ -1,0 +1,9 @@
+{
+  Format = 1;
+  Type = converter;
+  Order = 10;
+  Name = "Mozc";
+  Summary = { en = "The standard one. Fast and light."; ja = "標準。速くて軽い"; };
+  Memory = 30;
+  License = "BSD-3-Clause";
+}

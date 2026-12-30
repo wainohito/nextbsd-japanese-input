@@ -8,11 +8,11 @@
 #pragma GCC visibility push(hidden)
 
 /* The settings: the defaults domain org.nextbsd.NBInputMethod.
-     Engine           NSString  mozc | azookey | shunti     (mozc)
+     Engine           NSString  an engine's folder name     (mozc)
                                 (NBIMESettings gives one that is
-                                installed; anthy, before, is mozc)
-     Zenzai           BOOL      Zenzai on in azooKey        (YES)
-     ZenzaiModel      NSString  small | xsmall              (small)
+                                installed)
+                                Engines have settings of their own
+                                too (Options, ENGINES.md)
      Punctuation      NSInteger NBIMEPunctuation...         (0: 、。)
      FullWidthSpace   BOOL      Space types U+3000 in
                                 Japanese mode               (YES)
@@ -88,9 +88,6 @@ void NBIMESetSetting(NSString *key, id value);
 /* One request line to an engine server, the first reply line or nil
    (no server). 1 s timeouts: fine on a main thread. */
 NSString *NBIMEEngineRequest(NSString *engine, NSString *line);
-/* "on", "off", "none" (no model loaded) or nil (no server). */
-NSString *NBIMEZenzaiState(void);
-
 /* Where the servers, dictionaries and models are, the first of these that
    has bin/nbime-start.sh: ~/Library/NBIME (install.sh),
    /Local/Library/NBIME, /usr/local/lib/nbime (a package). The user's own
@@ -99,13 +96,36 @@ NSString *NBIMEProgramDir(void);
 /* NO when none of them has it. The desktop ships without the engines; then
    the IME leaves every app alone and the Dock shows no extra. */
 BOOL NBIMEEnginesInstalled(void);
-/* The engines there can be (mozc, azookey, shunti), the first choice first;
-   and one of them is there: each is a package of its own. */
+/* The engines installed, in the order to show them: the folders in
+   NBIMEProgramDir()/engines with an engine.plist (ENGINES.md). Nothing
+   else knows their names, except that Mozc is the default. */
 NSArray *NBIMEEngines(void);
 BOOL NBIMEEngineInstalled(NSString *engine);
+/* An engine's engine.plist, and from it: its name on screen, a line on
+   what it is like, and the memory it takes in MB (0: not said). */
+NSDictionary *NBIMEEngineInfo(NSString *engine);
+NSString *NBIMEEngineName(NSString *engine);
+NSString *NBIMEEngineSummary(NSString *engine);
+NSInteger NBIMEEngineMemory(NSString *engine);
+/* A text in engine.plist: a string, or one for each language (en, ja). */
+NSString *NBIMEEngineText(id text);
+/* Its own settings (Options), those that can be used: a choice has only
+   the Choices whose File is there. NBIMEEngineOptionValue is what is set,
+   NSNumber or NSString. NBIMESetEngineOption writes it and tells the
+   server, or starts it again when the option has no Request. */
+NSArray *NBIMEEngineOptions(NSString *engine);
+id NBIMEEngineOptionValue(NSDictionary *option);
+void NBIMESetEngineOption(NSString *engine, NSDictionary *option, id value);
 
-/* Runs NBIMEProgramDir()/bin/nbime-start.sh [arg] (nil: start what isn't
-   running; "restart"). NO when it isn't installed. */
+/* Changes the engine: starts its server, waits for it, moves the setting
+   and the apps over, and stops the server from before. `done` is called
+   on the main thread, with NO when the server didn't come up; then
+   everything is as it was. NO at once for one that isn't installed. */
+void NBIMEChooseEngine(NSString *engine, void (^done)(BOOL ok));
+
+/* Runs NBIMEProgramDir()/bin/nbime-start.sh [arg] (nil: the chosen
+   engine, if it isn't running; "restart", "stop"). NO when it isn't
+   installed. */
 BOOL NBIMERunStartScript(NSString *arg);
 
 /* The Japanese Input extra shown in the Dock (not in its

@@ -1,80 +1,86 @@
 #!/bin/sh
-# Starts the NBInputMethod engine servers for the current user, each under
-# daemon(8), which starts it again if it dies. Idempotent: servers that
-# run (or are starting) stay.
-#   nbime-start.sh [restart|stop]
-#   NBIME_ZENZ=small|xsmall|off   which Zenzai model to load (default: the
-#                                 ZenzaiModel setting, else small)
-# Zenzai starts on or off as the shared setting says (the settings app and
-# the Dock's Japanese Input panel: defaults domain org.nextbsd.NBInputMethod,
-# keys Zenzai and ZenzaiModel).
+# Starts the conversion engine this user chose, under daemon(8), which
+# starts it again if it dies.
+#   nbime-start.sh               start the chosen one, stop the others
+#   nbime-start.sh start ENGINE  start that one too
+#   nbime-start.sh ready ENGINE  the same, and wait until it answers; exit
+#                                status 1 when it doesn't
+#   nbime-start.sh only          stop all but the chosen one
+#   nbime-start.sh restart|stop
+# A server that runs (or is starting) stays.
+#
+# An engine is a folder engines/NAME with engine.plist, which tells the
+# settings and the Dock about it, and start, which becomes the server
+# (exec). start gets NBIME_DIR (where bin, lib and engines are),
+# NBIME_ENGINE (its own folder) and NBIME_SOCKET (where to listen, also
+# the servers' default). See ENGINES.md.
 #
 # Who runs this: the Dock's Japanese Input extra when the Dock starts (so
-# at login), the IME when it can't reach a server, and the extra's
-# "restart" item. (A per-user LaunchAgent would do it, but launchd gives
-# graphical logins no user session yet: nextbsd/nextbsd-userland#372.)
-# The programs: where this script is (~/Library/NBIME from install.sh, or
-# /Local/Library/NBIME from the NextBSD-ja-input package). Its lib holds
-# the libraries they need (Swift's runtime) when it's a package. Each engine
-# is there or not: they are packages of their own.
+# at login), the settings, and the IME when it can't reach its server. (A
+# per-user LaunchAgent would do it, but launchd gives graphical logins no
+# user session yet: nextbsd/nextbsd-userland#372.)
 N=$(cd "$(dirname "$0")/.." && pwd)
-[ -d "$N/lib" ] && export LD_LIBRARY_PATH="$N/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 SOCK=/tmp/nbime-$(id -u)
 LOGS=$HOME/Library/Logs
 mkdir -p "$SOCK" "$LOGS" && chmod 700 "$SOCK"
 
+installed() {
+	case $1 in ''|*[!a-z0-9-]*) return 1 ;; esac
+	[ -x "$N/engines/$1/start" ] && [ -r "$N/engines/$1/engine.plist" ]
+}
+engines() { for d in "$N"/engines/*/; do d=$(basename "$d"); installed "$d" && echo "$d"; done; }
+
+# The setting, or what there is: Mozc, else the first by name (the same as
+# NBIMESettings).
+chosen() {
+	e=$(defaults read org.nextbsd.NBInputMethod Engine 2>/dev/null | sed 's/.* //')
+	installed "$e" || e=mozc
+	installed "$e" || e=$(engines | head -1)
+	echo "$e"
+}
+
 supervised() { [ -r "$SOCK/$1.pid" ] && kill -0 "$(cat "$SOCK/$1.pid")" 2>/dev/null; }
 alive() { [ -S "$SOCK/$1.sock" ] && printf 'PING\n' | nc -U -w 2 "$SOCK/$1.sock" 2>/dev/null | grep -q '^OK'; }
 
-stop() {
-	for e in anthy mozc azookey shunti; do		# anthy: before Mozc
-		supervised $e && kill "$(cat "$SOCK/$e.pid")"
-		rm -f "$SOCK/$e.pid"
-	done
-	# Servers started some other way (by hand, older versions).
-	pkill -U "$(id -u)" -f 'nbime-(anthy|mozc|azookey|shunti)( |$)'
-	sleep 1
+stop_one() {
+	supervised "$1" && kill "$(cat "$SOCK/$1.pid")"
+	rm -f "${SOCK:?}/${1:?}.pid"
+	# One started some other way (by hand, older versions).
+	pkill -U "$(id -u)" -f "nbime-$1( |\$)"
 }
 
-# start NAME COMMAND...: under daemon(8), restarted 2 s after it exits.
+# Those running, installed or not (one from before, anthy, may be).
+stop_but() {
+	for e in $( (cd "$SOCK" && ls | sed -n 's/\.pid$//p; s/\.sock$//p'; engines) | sort -u); do
+		[ "$e" = "$1" ] || stop_one "$e"
+	done
+}
+
 start() {
-	name=$1; shift
-	if supervised $name || alive $name; then
-		echo "$name: running"
+	installed "$1" || { echo "$1: not installed" >&2; return 1; }
+	if supervised "$1" || alive "$1"; then
+		echo "$1: running"
 		return
 	fi
-	/usr/sbin/daemon -f -r -R 2 -P "$SOCK/$name.pid" -t "nbime-$name" \
-	    -o "$LOGS/NBIME-$name.log" "$@"
-	echo "$name: started"
+	NBIME_DIR=$N NBIME_ENGINE=$N/engines/$1 NBIME_SOCKET=$SOCK/$1.sock \
+	    /usr/sbin/daemon -f -r -R 2 -P "$SOCK/$1.pid" -t "nbime-$1" \
+	    -o "$LOGS/NBIME-$1.log" "$N/engines/$1/start"
+	echo "$1: started"
 }
 
 case $1 in
-stop)	stop; exit 0 ;;
-restart) stop ;;
+'')	E=$(chosen); start "$E"; stop_but "$E" ;;
+start)	start "$2" ;;
+ready)	start "$2" || exit 1
+	n=0
+	until alive "$2"; do
+		n=$((n + 1))
+		[ $n -lt 75 ] || { stop_one "$2"; echo "$2: no answer" >&2; exit 1; }
+		sleep 0.2
+	done ;;
+only)	sleep 1			# the apps are changing over
+	stop_but "$(chosen)" ;;
+restart) stop_but ''; sleep 1; start "$(chosen)" ;;
+stop)	stop_but '' ;;
+*)	sed -n 's/^#   //p' "$0" >&2; exit 2 ;;
 esac
-
-# anthy's server, from before Mozc took its place.
-if supervised anthy; then kill "$(cat "$SOCK/anthy.pid")"; rm -f "$SOCK/anthy.pid"; fi
-
-M=$N/bin/nbime-mozc
-[ -x "$M" ] && start mozc "$M" -m "$N/engines/mozc/mozc_server"
-
-SH=$N/bin/nbime-shunti
-[ -x "$SH" ] && start shunti "$SH" -d "$N/engines/shunti"
-
-AZ=$N/bin/nbime-azookey
-[ -x "$AZ" ] || exit 0
-
-setting() { defaults read org.nextbsd.NBInputMethod "$1" 2>/dev/null | sed 's/.* //'; }
-MODEL=${NBIME_ZENZ:-$(setting ZenzaiModel)}
-case $MODEL in small|xsmall|off) ;; *) MODEL=small ;; esac
-[ "$MODEL" = off ] || [ -r "$N/engines/azookey/models/v3.2-$MODEL.gguf" ] || MODEL=small
-Z=
-case $MODEL in
-off)	;;
-*)	Z="--zenz $N/engines/azookey/models/v3.2-$MODEL.gguf"
-	case $(setting Zenzai) in
-	NO|0) Z="$Z --zenzai-off" ;;
-	esac ;;
-esac
-start azookey "$AZ" $Z
