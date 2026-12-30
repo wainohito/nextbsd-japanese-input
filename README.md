@@ -337,6 +337,12 @@ nbime-shunti puts the engine's words together into bunsetsu, and gives it the
 user dictionary. The engine's typo correction is off. The model and the
 dictionary can't be rebuilt from source. It has been run on amd64 only.
 
+Its license is taken from what its author publishes with the release
+(LICENSE.txt, in the package as LICENSES/shuntelligence-open.txt): the clean
+dictionary is Mozc's (BSD 3-Clause, IPAdic, public domain) and the rest the
+author's own, MIT. The SKK-JISYO.L in upstream's NOTICE is about dict.json,
+an older dictionary that isn't used here.
+
 ### The azooKey server
 
 server-azookey/build.sh builds nbime-azookey with FreeBSD's swift6
